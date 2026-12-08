@@ -21,17 +21,6 @@ export class StateController {
       const prev = await DatabaseAdapter.getState();
       const next = sanitizeOperationalState(nextState);
 
-      const fuelPriceChanged =
-        JSON.stringify(prev.fuelPrice) !== JSON.stringify(next.fuelPrice) ||
-        JSON.stringify(prev.fuelPricePeriods) !==
-          JSON.stringify(next.fuelPricePeriods);
-
-      if (fuelPriceChanged) {
-        throw new Error(
-          'Forbidden: Only Administrator can update the fuel benchmark price.'
-        );
-      }
-
       const opsChanged =
         JSON.stringify(prev.bunkerings) !== JSON.stringify(next.bunkerings) ||
         JSON.stringify(prev.soundings) !== JSON.stringify(next.soundings) ||

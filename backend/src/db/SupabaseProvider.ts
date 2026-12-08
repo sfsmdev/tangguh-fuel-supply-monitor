@@ -279,44 +279,6 @@ async function syncRelationalTablesRest(
           shore_volume: Math.max(0, Number(ft.shoreVolume) || 0),
         })),
       },
-      {
-        table: 'fuel_prices',
-        rows: state.fuelPrice
-          ? [
-              {
-                id: 'current',
-                price_per_liter: Math.max(
-                  0,
-                  Number(state.fuelPrice.pricePerLiter) || 0
-                ),
-                currency: state.fuelPrice.currency || 'IDR',
-                fuel_type: state.fuelPrice.fuelType || 'Biofuel B50',
-                effective_date: state.fuelPrice.effectiveDate || null,
-                notes: state.fuelPrice.notes || '',
-                updated_by: state.fuelPrice.updatedBy || '',
-                updated_at:
-                  state.fuelPrice.updatedAt || new Date().toISOString(),
-              },
-            ]
-          : [],
-      },
-      {
-        table: 'fuel_price_periods',
-        rows: (state.fuelPricePeriods || []).map((p) => ({
-          id: p.id,
-          year: p.year,
-          month: p.month,
-          period: p.period,
-          start_date: p.startDate,
-          end_date: p.endDate,
-          price_per_liter: Math.max(0, Number(p.pricePerLiter) || 0),
-          currency: p.currency || 'IDR',
-          fuel_type: p.fuelType || 'Biofuel B50',
-          notes: p.notes || '',
-          updated_by: p.updatedBy || '',
-          updated_at: p.updatedAt || new Date().toISOString(),
-        })),
-      },
     ];
 
     for (const spec of specs) {

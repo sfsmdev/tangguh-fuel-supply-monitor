@@ -13,16 +13,5 @@
   "topups": [],
   "forecastDispatches": [],
   "forecastTopups": [],
-  "shoreTankDailyRobs": {},
-  "fuelPrice": {
-    "id": "current",
-    "pricePerLiter": 0,
-    "currency": "IDR",
-    "fuelType": "Biofuel B50",
-    "effectiveDate": "",
-    "notes": "",
-    "updatedBy": "",
-    "updatedAt": ""
-  },
-  "fuelPricePeriods": []
+  "shoreTankDailyRobs": {}
 }
