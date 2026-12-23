@@ -225,7 +225,7 @@ export function OperationalModals() {
     const allowedExt = /\.(pdf|jpg|jpeg|png|docx)$/i;
     if (!allowedExt.test(file.name)) {
       store.showToast(
-        'Format file tidak didukung. Gunakan PDF, JPG, PNG, atau DOCX.',
+        'Unsupported file format. Please upload PDF, JPG, PNG, or DOCX.',
         'error'
       );
       return;
@@ -233,7 +233,7 @@ export function OperationalModals() {
     const maxBytes = 5 * 1024 * 1024;
     if (file.size > maxBytes) {
       store.showToast(
-        'Ukuran file terlalu besar (maksimal 5 MB per dokumen).',
+        'File size exceeds the 5 MB limit per document.',
         'error'
       );
       return;
@@ -336,7 +336,7 @@ export function OperationalModals() {
               contractor,
               vesselName,
               cargoType: String(
-                r['Jenis Cargo'] || r['Cargo Type'] || r.cargoType || ''
+                r['Cargo Grade'] || r['Cargo Type'] || r['Jenis Cargo'] || r.cargoType || ''
               ).trim(),
               volume,
               startTime,
@@ -718,11 +718,11 @@ export function OperationalModals() {
                 }
                 if (volume > dispAvailableStock) {
                   store.showToast(
-                    `Volume Dispatch (${formatNumber(
+                    `Dispatch volume (${formatNumber(
                       volume
-                    )} L) melebihi sisa stock ${dispClient} (${formatNumber(
+                    )} L) exceeds ${dispClient}'s available balance (${formatNumber(
                       dispAvailableStock
-                    )} L) di storage terpilih.`,
+                    )} L) on the selected storage.`,
                     'error'
                   );
                   return;
@@ -746,11 +746,11 @@ export function OperationalModals() {
               }}
               className="p-5 space-y-4 overflow-y-auto"
             >
-              {/* Storage Asal & Client */}
+              {/* Source Storage & Client */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Floating Storage Asal
+                    Source Floating Storage
                   </label>
                   <select
                     required
@@ -810,7 +810,7 @@ export function OperationalModals() {
                 </div>
               </div>
 
-              {/* Date & Jenis Cargo */}
+              {/* Date & Cargo Grade */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -827,12 +827,12 @@ export function OperationalModals() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Jenis Cargo
+                    Cargo Grade
                   </label>
                   <CargoTypeInput
                     value={dispCargoType}
                     onChange={setDispCargoType}
-                    placeholder="Contoh: HSD / Solar, MGO..."
+                    placeholder="e.g. HSD, MGO..."
                   />
                 </div>
               </div>
@@ -909,7 +909,7 @@ export function OperationalModals() {
               >
                 <div className="flex justify-between text-slate-600">
                   <span>
-                    Sisa Stock <strong>{dispClient || '-'}</strong> di Storage:
+                    Available Balance for <strong>{dispClient || '-'}</strong> on Storage:
                   </span>
                   <span className="font-mono font-bold text-slate-900">
                     {formatNumber(dispAvailableStock)} L
@@ -917,7 +917,7 @@ export function OperationalModals() {
                 </div>
                 <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                   <span className="font-semibold text-slate-700">
-                    Sisa Saldo Client Setelah Dispatch:
+                    Projected Client Balance After Dispatch:
                   </span>
                   <span
                     className={`font-mono font-bold ${
@@ -936,9 +936,9 @@ export function OperationalModals() {
                   <div className="flex items-start gap-1.5 text-[11px] font-bold text-rose-700 pt-1">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>
-                      Jumlah dispatch melebihi sisa stock Client di storage
-                      ini. Catat Top-Up Completed atau Opening ROB terlebih
-                      dahulu.
+                      Dispatch volume exceeds the client&apos;s available balance
+                      on this storage. Record a Completed Top-Up or allocate
+                      client opening ROB first.
                     </span>
                   </div>
                 )}
@@ -958,7 +958,7 @@ export function OperationalModals() {
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-sky-600" />
-                    <span>Dokumen Transaksi (PDF, JPG, PNG, DOCX • maks. 5MB)</span>
+                    <span>Bunkering Documents (PDF, JPG, PNG, DOCX • max 5 MB)</span>
                   </h4>
                 </div>
 
@@ -994,7 +994,7 @@ export function OperationalModals() {
                           </div>
                         ) : (
                           <div className="text-[10px] text-slate-400">
-                            Belum ada file diupload
+                            No document uploaded
                           </div>
                         )}
                       </div>
@@ -1019,7 +1019,7 @@ export function OperationalModals() {
                                 }))
                               }
                               className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
-                              title="Hapus file"
+                              title="Remove file"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -1027,7 +1027,7 @@ export function OperationalModals() {
                         )}
                         <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold transition">
                           <Upload className="w-3 h-3" />
-                          <span>{doc ? 'Ganti' : 'Upload'}</span>
+                          <span>{doc ? 'Replace' : 'Upload'}</span>
                           <input
                             type="file"
                             accept=".pdf,.jpg,.jpeg,.png,.docx"
@@ -1422,7 +1422,7 @@ export function OperationalModals() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Storage Tujuan
+                    Destination Storage
                   </label>
                   <select
                     required
@@ -1451,7 +1451,7 @@ export function OperationalModals() {
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-bold text-slate-700">
-                      Client Pemilik Stock
+                      Cargo Owner (Client)
                     </label>
                     {isAdmin && (
                       <button
@@ -1471,8 +1471,8 @@ export function OperationalModals() {
                   >
                     <option value="">
                       {state.clients.length === 0
-                        ? 'Belum ada client'
-                        : '-- Pilih Client --'}
+                        ? 'No clients available'
+                        : '-- Select Client --'}
                     </option>
                     {state.clients.map((c) => (
                       <option key={c.id} value={c.name}>
@@ -1485,12 +1485,12 @@ export function OperationalModals() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Jenis Cargo
+                  Cargo Grade
                 </label>
                 <CargoTypeInput
                   value={topCargoType}
                   onChange={setTopCargoType}
-                  placeholder="Contoh: HSD / Solar, MGO..."
+                  placeholder="e.g. HSD, MGO..."
                 />
               </div>
 
@@ -1785,12 +1785,12 @@ export function OperationalModals() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Jenis Cargo
+                  Cargo Grade
                 </label>
                 <CargoTypeInput
                   value={fcDispCargoType}
                   onChange={setFcDispCargoType}
-                  placeholder="Contoh: HSD / Solar, MGO..."
+                  placeholder="e.g. HSD, MGO..."
                 />
               </div>
 
@@ -1945,7 +1945,7 @@ export function OperationalModals() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Floating Storage Tujuan
+                    Destination Floating Storage
                   </label>
                   <select
                     required
@@ -1963,14 +1963,14 @@ export function OperationalModals() {
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Client Pemilik Stock
+                    Cargo Owner (Client)
                   </label>
                   <select
                     value={fcTopClient}
                     onChange={(e) => setFcTopClient(e.target.value)}
                     className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold bg-white"
                   >
-                    <option value="">-- Pilih Client --</option>
+                    <option value="">-- Select Client --</option>
                     {state.clients.map((c) => (
                       <option key={c.id} value={c.name}>
                         {c.name}
@@ -1982,12 +1982,12 @@ export function OperationalModals() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Jenis Cargo
+                  Cargo Grade
                 </label>
                 <CargoTypeInput
                   value={fcTopCargoType}
                   onChange={setFcTopCargoType}
-                  placeholder="Contoh: HSD / Solar, MGO..."
+                  placeholder="e.g. HSD, MGO..."
                 />
               </div>
 
@@ -2533,7 +2533,7 @@ export function OperationalModals() {
         </div>
       )}
 
-      {/* 12.5 TAMBAH / EDIT FLOATING STORAGE MODAL */}
+      {/* 12.5 ADD / EDIT FLOATING STORAGE MODAL */}
       {storageModal.isOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden">
@@ -2543,7 +2543,7 @@ export function OperationalModals() {
                 <h3 className="text-sm font-bold text-slate-900">
                   {storageModal.editItem
                     ? `Edit Floating Storage — ${storageModal.editItem.name}`
-                    : 'Tambah Storage Baru'}
+                    : 'Add Floating Storage'}
                 </h3>
               </div>
               <button
@@ -2590,14 +2590,14 @@ export function OperationalModals() {
             >
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nama Storage / Kapal *
+                  Storage Vessel / Facility Name *
                 </label>
                 <input
                   type="text"
                   required
                   value={stgName}
                   onChange={(e) => setStgName(e.target.value)}
-                  placeholder="Contoh: SPOB TRANS BILGIT / LCT SAMUDERA 2"
+                  placeholder="e.g. SPOB TRANS BILGIT / LCT SAMUDERA 2"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-semibold text-slate-900"
                 />
               </div>
@@ -2605,7 +2605,7 @@ export function OperationalModals() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Kapasitas Maksimal (Liters) *
+                    Maximum Capacity (Liters) *
                   </label>
                   <input
                     type="number"
@@ -2619,12 +2619,12 @@ export function OperationalModals() {
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Jenis Cargo
+                    Cargo Grade
                   </label>
                   <CargoTypeInput
                     value={stgCargoType}
                     onChange={setStgCargoType}
-                    placeholder="Contoh: HSD / Solar, MGO..."
+                    placeholder="e.g. HSD, MGO..."
                   />
                 </div>
               </div>
@@ -2658,13 +2658,13 @@ export function OperationalModals() {
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Lokasi / Keterangan (Opsional)
+                  Location / Berth Remarks (Optional)
                 </label>
                 <input
                   type="text"
                   value={stgLocation}
                   onChange={(e) => setStgLocation(e.target.value)}
-                  placeholder="Contoh: Tangguh Jetty 2 / Offshore Anchorage"
+                  placeholder="e.g. Tangguh Jetty 2 / Offshore Anchorage"
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
                 />
               </div>
@@ -2674,7 +2674,7 @@ export function OperationalModals() {
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-slate-700">
-                      Opening Stock per Client (Opsional)
+                      Client Opening ROB Allocation (Optional)
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">
                       Total:{' '}
@@ -2719,8 +2719,8 @@ export function OperationalModals() {
                     ))}
                   </div>
                   <p className="text-[10px] text-slate-500">
-                    Jika diisi, Opening ROB Total minimal akan mengikuti jumlah
-                    saldo awal seluruh Client di storage ini.
+                    If specified, total Opening ROB will be at least the sum of
+                    all client opening balances on this storage.
                   </p>
                 </div>
               )}
@@ -2739,7 +2739,7 @@ export function OperationalModals() {
                   type="submit"
                   className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800"
                 >
-                  {storageModal.editItem ? 'Simpan Perubahan' : 'Tambah Storage'}
+                  {storageModal.editItem ? 'Save Changes' : 'Add Storage'}
                 </button>
               </div>
             </form>
@@ -2774,7 +2774,7 @@ export function OperationalModals() {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <FileText className="w-4 h-4 text-sky-700" />
-                    <span>Dokumen Transaksi Dispatch</span>
+                    <span>Dispatch Transaction Documents</span>
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {rec.date} • {rec.contractor} • {rec.vesselName} (
@@ -2828,7 +2828,7 @@ export function OperationalModals() {
                           </div>
                         ) : (
                           <div className="text-[11px] text-slate-400 italic mt-1">
-                            Belum tersedia / belum diupload
+                            Not uploaded yet
                           </div>
                         )}
                       </div>
@@ -2876,7 +2876,7 @@ export function OperationalModals() {
                       className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
                     >
                       <Upload className="w-3.5 h-3.5" />
-                      <span>Upload / Edit Dokumen</span>
+                      <span>Upload / Manage Documents</span>
                     </button>
                   ) : (
                     <span />
@@ -2895,7 +2895,7 @@ export function OperationalModals() {
                             `Dispatch_Docs_${rec.date}_${rec.contractor}_${rec.vesselName}.zip`
                           );
                           store.showToast(
-                            `Mengunduh arsip (${uploadedList.length} dokumen)...`,
+                            `Downloading archive (${uploadedList.length} document${uploadedList.length > 1 ? 's' : ''})...`,
                             'success'
                           );
                         }}

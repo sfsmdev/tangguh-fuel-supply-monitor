@@ -3,11 +3,11 @@
 import React, { useId } from 'react';
 
 export const COMMON_CARGO_TYPES = [
-  'HSD / Solar',
-  'MGO',
-  'MFO',
-  'Biosolar',
-  'Marine Diesel Oil',
+  'HSD (High-Speed Diesel)',
+  'MGO (Marine Gas Oil)',
+  'MFO (Marine Fuel Oil)',
+  'MDO (Marine Diesel Oil)',
+  'Biodiesel',
 ];
 
 interface CargoTypeInputProps {
@@ -21,7 +21,7 @@ interface CargoTypeInputProps {
 export function CargoTypeInput({
   value,
   onChange,
-  placeholder = 'Contoh: HSD / Solar, MGO, atau ketik kustom...',
+  placeholder = 'e.g. HSD, MGO, or enter custom cargo grade...',
   className = 'w-full px-3 py-2 text-xs rounded-xl border border-slate-300 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-sky-500 bg-white',
   required = false,
 }: CargoTypeInputProps) {

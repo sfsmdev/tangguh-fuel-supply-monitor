@@ -140,7 +140,7 @@ async function run() {
       endTime: '10:00',
     });
   } catch (err: any) {
-    blocked = String(err?.message || '').includes('Stock tidak mencukupi');
+    blocked = String(err?.message || '').includes('Insufficient client inventory');
   }
   assert(blocked, 'Strict validation must block dispatch exceeding client stock in selected storage');
 

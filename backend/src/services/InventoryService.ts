@@ -38,11 +38,11 @@ export class InventoryService {
   ): { state: AppOperationalState; storage: FloatingStorageRecord } {
     const cleanName = String(payload.name || '').trim();
     if (!cleanName) {
-      throw new Error('Nama Storage / Kapal wajib diisi.');
+      throw new Error('Storage vessel / facility name is required.');
     }
     const totalCapacity = Math.max(0, Number(payload.totalCapacity) || 0);
     if (totalCapacity <= 0) {
-      throw new Error('Kapasitas Maksimal harus lebih besar dari 0 L.');
+      throw new Error('Maximum capacity must be greater than 0 L.');
     }
     const deadstock = Math.max(0, Number(payload.deadstock) || 0);
 
@@ -73,7 +73,7 @@ export class InventoryService {
     if (payload.id) {
       const idx = currentStorages.findIndex((s) => s.id === payload.id);
       if (idx === -1) {
-        throw new Error('Floating storage tidak ditemukan.');
+        throw new Error('Floating storage record not found.');
       }
       const existing = currentStorages[idx];
       savedStorage = {
@@ -130,12 +130,12 @@ export class InventoryService {
     const currentStorages = resolveStorages(state);
     if (currentStorages.length <= 1) {
       throw new Error(
-        'Tidak dapat menghapus satu-satunya Floating Storage yang aktif.'
+        'Cannot delete the only active floating storage.'
       );
     }
     const target = currentStorages.find((s) => s.id === id);
     if (!target) {
-      throw new Error('Floating storage tidak ditemukan.');
+      throw new Error('Floating storage record not found.');
     }
 
     const hasDispatch = state.bunkerings.some(
@@ -157,7 +157,7 @@ export class InventoryService {
 
     if (hasDispatch || hasTopup || hasSounding || hasForecast) {
       throw new Error(
-        `Storage "${target.name}" masih digunakan oleh transaksi/forecast aktif. Hapus atau pindahkan transaksi terkait terlebih dahulu.`
+        `Storage "${target.name}" is currently linked to active transactions or forecasts. Reassign or delete linked records first.`
       );
     }
 
@@ -209,11 +209,11 @@ export class InventoryService {
     );
     if (volume > availableStock) {
       throw new Error(
-        `Stock tidak mencukupi: Sisa saldo ${contractor} di ${storageName} hanya ${formatNumber(
+        `Insufficient client inventory: ${contractor} has only ${formatNumber(
           availableStock
-        )} L (diminta ${formatNumber(
+        )} L remaining on ${storageName} (requested ${formatNumber(
           volume
-        )} L). Tambahkan Top-Up Completed atau Opening ROB Client terlebih dahulu.`
+        )} L). Record a Completed Top-Up or allocate client opening ROB first.`
       );
     }
 

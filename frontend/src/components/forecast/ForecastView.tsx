@@ -236,7 +236,7 @@ export function ForecastView() {
               <option value="ALL">All Clients (Combined + Breakdown)</option>
               {state.clients.map((c) => (
                 <option key={c.id} value={c.name}>
-                  {c.name} (Sisa: {formatNumber(sim.liveClientRobs[c.name.toUpperCase()] || 0)} L)
+                  {c.name} (Remaining: {formatNumber(sim.liveClientRobs[c.name.toUpperCase()] || 0)} L)
                 </option>
               ))}
             </select>
@@ -546,7 +546,7 @@ export function ForecastView() {
                             style={{ backgroundColor: client.color }}
                           />
                           <span className="truncate">
-                            {client.name} Sisa ROB
+                            {client.name} Remaining ROB
                           </span>
                         </div>
                       </td>

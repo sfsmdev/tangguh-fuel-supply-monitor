@@ -78,7 +78,7 @@ export function TopHeader({ onToggleMobileMenu }: TopHeaderProps) {
                 </span>
               </div>
               <p className="text-xs text-slate-500 hidden sm:block">
-                Marine Offshore &amp; Industrial Fuel Supply • Papua Barat
+                Marine Offshore &amp; Industrial Fuel Supply • West Papua
               </p>
             </div>
           </div>

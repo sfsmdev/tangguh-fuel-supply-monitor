@@ -112,7 +112,7 @@ export function ContractorDistributionCard() {
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Sisa ROB
+              Remaining ROB
             </button>
             <button
               type="button"

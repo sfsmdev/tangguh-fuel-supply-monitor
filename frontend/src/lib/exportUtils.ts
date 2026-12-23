@@ -30,7 +30,7 @@ export function exportFullReportToExcel(state: AppOperationalState) {
       'OPENING ROB (L)',
       'TOP-UP RECEIVED (L)',
       'TOTAL DISPATCHED (L)',
-      'SISA STOCK ROB (L)',
+      'REMAINING ROB (L)',
       'DISPATCH SHARE (%)',
     ],
   ];
@@ -93,7 +93,7 @@ export function exportFullReportToExcel(state: AppOperationalState) {
     [
       'Storage ID',
       'Storage / Vessel Name',
-      'Jenis Cargo',
+      'Cargo Grade',
       'Location',
       'Capacity (L)',
       'Deadstock (L)',
@@ -139,7 +139,7 @@ export function exportFullReportToExcel(state: AppOperationalState) {
       'Floating Storage',
       'Client / Contractor',
       'Receiving Vessel',
-      'Jenis Cargo',
+      'Cargo Grade',
       'Volume (L)',
       'Start Time',
       'End Time',
@@ -193,10 +193,10 @@ export function exportFullReportToExcel(state: AppOperationalState) {
   // Sheet 6: Cargo Top-Ups
   const topupData = [
     [
-      'Storage Tujuan',
-      'Client Pemilik',
+      'Destination Storage',
+      'Cargo Owner (Client)',
       'Performing Vessel',
-      'Jenis Cargo',
+      'Cargo Grade',
       'Volume (L)',
       'Loading Port',
       'Discharge Port',
@@ -231,7 +231,7 @@ export function exportFullReportToExcel(state: AppOperationalState) {
       'Floating Storage',
       'Client / Contractor',
       'Receiving Vessel',
-      'Jenis Cargo',
+      'Cargo Grade',
       'Planned Volume (L)',
     ],
     ...state.forecastDispatches.map((fd) => [
@@ -251,9 +251,9 @@ export function exportFullReportToExcel(state: AppOperationalState) {
     [
       'Planned Date',
       'Floating Storage',
-      'Client Pemilik',
+      'Cargo Owner (Client)',
       'Supply Tanker',
-      'Jenis Cargo',
+      'Cargo Grade',
       'Floating Storage Volume (L)',
       'Shore Tank Volume (L)',
     ],
@@ -277,9 +277,9 @@ export function downloadBunkeringExcelTemplate(sampleClientName: string = 'JGC')
   const wb = XLSX.utils.book_new();
   const today = getWITIsoDate();
   const rows = [
-    ['Date', 'Client', 'Vessel', 'Jenis Cargo', 'Volume', 'Start Time', 'End Time'],
-    [today, sampleClientName || 'JGC', 'TB HIGHLIGHT', 'HSD / Solar', 25000, '08:00', '10:00'],
-    [today, 'SAIPEM', 'CB PACIFIC', 'MGO', 40000, '13:00', '15:30'],
+    ['Date', 'Client', 'Vessel', 'Cargo Grade', 'Volume', 'Start Time', 'End Time'],
+    [today, sampleClientName || 'JGC', 'TB HIGHLIGHT', 'HSD (High-Speed Diesel)', 25000, '08:00', '10:00'],
+    [today, 'SAIPEM', 'CB PACIFIC', 'MGO (Marine Gas Oil)', 40000, '13:00', '15:30'],
   ];
   const ws = XLSX.utils.aoa_to_sheet(rows);
   XLSX.utils.book_append_sheet(wb, ws, 'Bunker Dispatch Template');
@@ -420,7 +420,7 @@ export function printExecutivePdfReport(
             <th style="text-align: right;">Opening ROB</th>
             <th style="text-align: right;">Top-Up Completed</th>
             <th style="text-align: right;">Total Dispatched</th>
-            <th style="text-align: right;">Sisa Stock ROB</th>
+            <th style="text-align: right;">Remaining ROB</th>
           </tr>
         </thead>
         <tbody>${clientRowsHtml}</tbody>
@@ -434,7 +434,7 @@ export function printExecutivePdfReport(
             <th>Storage</th>
             <th>Client</th>
             <th>Vessel Name</th>
-            <th>Jenis Cargo</th>
+            <th>Cargo Grade</th>
             <th style="text-align: right;">Volume (L)</th>
             <th style="text-align: center;">Docs</th>
           </tr>

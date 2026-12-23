@@ -87,8 +87,8 @@ export function TopupView() {
             Cargo Top-Up Inbound Plan
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Penambahan cargo berbasis Client &amp; Floating Storage tujuan,
-            lengkap dengan jenis cargo dan jadwal penerimaan
+            Client-allocated inbound cargo replenishment voyages, destination
+            floating storages, cargo grades, and reception schedules
           </p>
         </div>
 
@@ -161,10 +161,10 @@ export function TopupView() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 uppercase text-[11px] border-b border-slate-200">
               <tr>
-                <th className="p-3.5">Storage Tujuan</th>
-                <th className="p-3.5">Client Pemilik</th>
+                <th className="p-3.5">Destination Storage</th>
+                <th className="p-3.5">Cargo Owner (Client)</th>
                 <th className="p-3.5">Performing Vessel</th>
-                <th className="p-3.5">Jenis Cargo</th>
+                <th className="p-3.5">Cargo Grade</th>
                 <th className="p-3.5 text-right">Cargo Volume</th>
                 <th className="p-3.5">Route (Load → Disch)</th>
                 <th className="p-3.5">ETD / ETA</th>

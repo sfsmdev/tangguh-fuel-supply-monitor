@@ -98,8 +98,8 @@ export function SettingsView() {
           Multi-Floating Storage &amp; System Configuration
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-          Samudera Energi Tangguh — Kelola seluruh Floating Storage, Shore Tank,
-          master Client, dan pemeliharaan database
+          Samudera Energi Tangguh — Manage floating storages, onshore tank
+          specifications, client master list, and database maintenance
         </p>
       </div>
 
@@ -144,8 +144,8 @@ export function SettingsView() {
               </span>
             </h2>
             <p className="text-xs text-slate-500">
-              Tambah dan kelola jumlah Floating Storage secara dinamis tanpa
-              batas.
+              Add and manage unlimited floating storage vessels or facilities
+              dynamically.
             </p>
           </div>
           <button
@@ -154,7 +154,7 @@ export function SettingsView() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold shadow-xs transition"
           >
             <Plus className="w-4 h-4" />
-            <span>Tambah Storage Baru</span>
+            <span>Add Floating Storage</span>
           </button>
         </div>
 
@@ -173,7 +173,7 @@ export function SettingsView() {
                         {st.name}
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        {st.location || 'Lokasi belum ditentukan'}
+                        {st.location || 'Location not specified'}
                       </p>
                     </div>
                     {st.cargoType && (
@@ -228,7 +228,7 @@ export function SettingsView() {
                       onClick={() =>
                         openConfirm(
                           'Delete Floating Storage',
-                          `Hapus storage "${st.name}"? Pastikan tidak ada transaksi aktif pada storage ini.`,
+                          `Delete floating storage "${st.name}"? Ensure no active transactions or forecasts are linked to this storage.`,
                           () => deleteStorage(st.id),
                           'Delete'
                         )

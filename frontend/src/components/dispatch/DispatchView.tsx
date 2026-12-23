@@ -86,7 +86,7 @@ export function DispatchView() {
   const handleQuickDownloadAll = (b: (typeof state.bunkerings)[number]) => {
     const docs = collectDispatchDocuments(b.documents);
     if (docs.length === 0) {
-      showToast('Belum ada dokumen terupload untuk transaksi ini.', 'info');
+      showToast('No documents have been uploaded for this transaction yet.', 'info');
       return;
     }
     downloadDocumentsAsZip(
@@ -96,7 +96,7 @@ export function DispatchView() {
       })),
       `Dispatch_Docs_${b.date}_${b.contractor}_${b.vesselName}.zip`
     );
-    showToast(`Mengunduh ${docs.length} dokumen transaksi...`, 'success');
+    showToast(`Downloading ${docs.length} transaction document(s)...`, 'success');
   };
 
   return (
@@ -108,8 +108,8 @@ export function DispatchView() {
             Daily Bunker Dispatch Log
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Distribusi cargo per Client &amp; Floating Storage, jenis cargo, flow
-            rate, dan arsip dokumen (Request, Permit, BDN)
+            Client &amp; floating storage fuel distributions, cargo grades,
+            pumping flow rates, and bunkering document archive (Request, Permit, BDN)
           </p>
         </div>
 
@@ -204,10 +204,10 @@ export function DispatchView() {
             <thead className="bg-slate-50 text-slate-700 uppercase text-[11px] border-b border-slate-200">
               <tr>
                 <th className="p-3.5">Date</th>
-                <th className="p-3.5">Storage Asal</th>
+                <th className="p-3.5">Source Storage</th>
                 <th className="p-3.5">Client</th>
                 <th className="p-3.5">Receiving Vessel</th>
-                <th className="p-3.5">Jenis Cargo</th>
+                <th className="p-3.5">Cargo Grade</th>
                 <th className="p-3.5 text-right">Volume (L)</th>
                 <th className="p-3.5 text-center">Duration / Flow Rate</th>
                 <th className="p-3.5 text-center">Documents (REQ/PRM/BDN)</th>
@@ -284,7 +284,7 @@ export function DispatchView() {
                               setDispatchDocsModal({ isOpen: true, record: b })
                             }
                             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition"
-                            title="Lihat & unduh dokumen transaksi"
+                            title="View & download transaction documents"
                           >
                             <span
                               className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
@@ -321,7 +321,7 @@ export function DispatchView() {
                               type="button"
                               onClick={() => handleQuickDownloadAll(b)}
                               className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 transition"
-                              title={`Download All (${docCount} file)`}
+                              title={`Download All (${docCount} file${docCount > 1 ? 's' : ''})`}
                             >
                               <Download className="w-3.5 h-3.5" />
                             </button>

@@ -192,7 +192,7 @@ export function DashboardView() {
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold transition shrink-0"
           >
             <i className="fa-solid fa-plus" />
-            <span>Tambah Storage Baru</span>
+            <span>Add Floating Storage</span>
           </button>
         )}
       </div>
@@ -284,13 +284,13 @@ export function DashboardView() {
             <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
               <i className="fa-solid fa-users text-sky-600" />
               <span>
-                Rincian Sisa Stock per Client (
+                Client Inventory Balance Breakdown (
                 {activeStorage ? activeStorage.name : 'All Storages'})
               </span>
             </h2>
             <p className="text-xs text-slate-500">
-              Pemisahan saldo ROB masing-masing Client: Opening ROB + Top-Up
-              Completed - Dispatch.
+              Per-client ROB inventory ledger: Opening ROB + Completed Top-Up
+              − Dispatched Volume.
             </p>
           </div>
 
@@ -313,8 +313,8 @@ export function DashboardView() {
 
         {state.clients.length === 0 ? (
           <div className="p-6 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500">
-            Belum ada Client terdaftar. Tambahkan Client untuk mulai memantau
-            saldo cargo per Client.
+            No clients registered yet. Add a client to begin tracking per-client
+            cargo inventory balances.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -368,7 +368,7 @@ export function DashboardView() {
                     {formatNumber(stock.remainingRob)} L
                   </div>
                   <div className="text-[10px] font-semibold text-slate-500 uppercase tracking-wide mb-2">
-                    Sisa Stock ROB
+                    Remaining ROB
                   </div>
 
                   <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mb-2">
