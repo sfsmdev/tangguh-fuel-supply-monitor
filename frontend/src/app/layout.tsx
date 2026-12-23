@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Tangguh Fuel Supply Monitoring - Marine & Industrial Fuel Supply',
+  title: 'Tangguh Fuel Supply Monitoring — Samudera Energi Tangguh',
   description:
-    'Enterprise Marine & Industrial Fuel Supply Monitoring Platform (SPOB TRANS BILGIT & SHORE TANK COMBO)',
+    'Enterprise Marine & Industrial Fuel Supply Monitoring Platform by Samudera Energi Tangguh',
 };
 
 export default function RootLayout({

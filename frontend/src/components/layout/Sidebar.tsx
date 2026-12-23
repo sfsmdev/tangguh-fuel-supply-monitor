@@ -58,13 +58,18 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
     state,
     currentUser,
     activeView,
+    selectedStorageId,
     setActiveView,
     setClientModalOpen,
     openConfirm,
     logout,
   } = useAppStore();
 
-  const summary = calculateSummary(state);
+  const summary = calculateSummary(state, selectedStorageId);
+  const activeStorage =
+    selectedStorageId === 'ALL'
+      ? null
+      : (state.storages || []).find((s) => s.id === selectedStorageId) || null;
   const allowedViews = currentUser?.allowedViews || [];
   const canManageClients = Boolean(
     currentUser?.canManageClients ||
@@ -96,21 +101,25 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             <div className="flex items-center space-x-3">
               <img
                 src="/logos/samudera-logo.png"
-                alt="Samudera Indonesia"
+                alt="Samudera Energi Tangguh"
                 className="h-9 max-w-[150px] object-contain"
               />
             </div>
             <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1.5">
-              Fuel Logistics Fleet Management
+              Samudera Energi Tangguh • Fuel Logistics
             </div>
           </div>
 
           {/* Storage Vessel Mini Summary */}
           <div className="bg-slate-50 rounded-xl p-3 border border-slate-200 mb-4">
             <div className="flex justify-between items-center mb-1">
-              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                <i className="fa-solid fa-ship text-sky-600" />
-                <span>{state.storageConfig.vesselName}</span>
+              <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5 truncate">
+                <i className="fa-solid fa-ship text-sky-600 shrink-0" />
+                <span className="truncate">
+                  {activeStorage
+                    ? activeStorage.name
+                    : `All Storages (${state.storages?.length || 1})`}
+                </span>
               </span>
               {currentUser?.canManageStorage && (
                 <button
@@ -119,7 +128,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
                     setActiveView('settingsView');
                     onCloseMobile();
                   }}
-                  className="text-xs text-sky-600 hover:text-sky-800 p-0.5 rounded"
+                  className="text-xs text-sky-600 hover:text-sky-800 p-0.5 rounded shrink-0"
                   title="Storage Configuration"
                 >
                   <i className="fa-solid fa-sliders" />
@@ -130,15 +139,23 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               <div className="flex justify-between text-slate-500">
                 <span>Capacity:</span>
                 <span className="font-mono font-bold text-slate-800">
-                  {formatNumber(state.storageConfig.totalCapacity)} L
+                  {formatNumber(summary.totalCapacity)} L
                 </span>
               </div>
               <div className="flex justify-between text-slate-500">
                 <span>Deadstock:</span>
                 <span className="font-mono text-slate-700">
-                  {formatNumber(state.storageConfig.deadstock)} L
+                  {formatNumber(summary.deadstock)} L
                 </span>
               </div>
+              {activeStorage?.cargoType && (
+                <div className="flex justify-between text-slate-500">
+                  <span>Cargo:</span>
+                  <span className="font-semibold text-sky-700 truncate max-w-[120px]">
+                    {activeStorage.cargoType}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 

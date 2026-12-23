@@ -21,6 +21,14 @@ export class StateController {
       const prev = await DatabaseAdapter.getState();
       const next = sanitizeOperationalState(nextState);
 
+      const storagesChanged =
+        JSON.stringify(prev.storages) !== JSON.stringify(next.storages);
+      if (storagesChanged && !user.canManageStorage) {
+        throw new Error(
+          'Forbidden: Storage management permission is required to modify Floating Storages.'
+        );
+      }
+
       const opsChanged =
         JSON.stringify(prev.bunkerings) !== JSON.stringify(next.bunkerings) ||
         JSON.stringify(prev.soundings) !== JSON.stringify(next.soundings) ||

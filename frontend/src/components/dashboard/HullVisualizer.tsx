@@ -5,14 +5,26 @@ import { useAppStore } from '@/store/useAppStore';
 import { calculateSummary, formatNumber } from '@backend/index';
 
 export function HullVisualizer() {
-  const { state } = useAppStore();
-  const summary = calculateSummary(state);
+  const {
+    state,
+    currentUser,
+    selectedStorageId,
+    setSelectedStorageId,
+    setStorageModal,
+  } = useAppStore();
 
-  const capacity = Math.max(
-    1,
-    Number(state.storageConfig.totalCapacity) || 5000000
+  const summary = calculateSummary(state, selectedStorageId);
+  const canManageStorage = Boolean(
+    currentUser?.canManageStorage || currentUser?.roleCode === 'admin'
   );
-  const deadstock = Math.max(0, Number(state.storageConfig.deadstock) || 0);
+
+  const isAll = selectedStorageId === 'ALL';
+  const activeStorage = isAll
+    ? null
+    : (state.storages || []).find((s) => s.id === selectedStorageId) || null;
+
+  const capacity = Math.max(1, Number(summary.totalCapacity) || 5000000);
+  const deadstock = Math.max(0, Number(summary.deadstock) || 0);
   const currentRob = Math.max(0, summary.bookRob);
   const usableRob = Math.max(0, currentRob - deadstock);
 
@@ -44,19 +56,43 @@ export function HullVisualizer() {
       ? `${latestSoundingObj.draftAft} m`
       : '-- m';
 
+  const headerTitle = activeStorage
+    ? activeStorage.name
+    : `All Floating Storages (${summary.storageSummaries.length} Units)`;
+  const cargoLabel = activeStorage?.cargoType?.trim() || 'multi-cargo fuel';
+
   return (
     <div className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <div>
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <i className="fa-solid fa-water text-sky-500" />
             <span>Floating Storage Tanker Hull Cross-Section</span>
           </h2>
-          <p className="text-xs text-slate-500">
-            Dynamic B50 liquid level relative to total storage capacity.
+          <p className="text-xs text-slate-500 mt-0.5">
+            Dynamic <span className="font-semibold text-slate-700">{cargoLabel}</span> liquid level relative to total storage capacity.
+            {activeStorage?.location && (
+              <span className="ml-1.5 text-slate-600">
+                • <i className="fa-solid fa-location-dot text-[10px] mr-0.5" />
+                {activeStorage.location}
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {activeStorage && canManageStorage && (
+            <button
+              type="button"
+              onClick={() =>
+                setStorageModal({ isOpen: true, editItem: activeStorage })
+              }
+              className="text-[11px] font-bold px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              title="Edit Storage"
+            >
+              <i className="fa-solid fa-pen mr-1" />
+              Edit
+            </button>
+          )}
           <span
             className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${statusClass}`}
           >
@@ -89,15 +125,17 @@ export function HullVisualizer() {
         <div className="w-full max-w-md relative">
           {/* Deck Line */}
           <div className="w-full h-3 bg-slate-800 rounded-t-sm flex items-center justify-between px-3 text-[9px] font-mono text-slate-300">
-            <span>{state.storageConfig.vesselName}</span>
-            <span>STORAGE CARGO TANK</span>
+            <span className="truncate">{headerTitle}</span>
+            <span className="shrink-0 ml-2">
+              {activeStorage?.cargoType
+                ? activeStorage.cargoType.toUpperCase()
+                : 'STORAGE CARGO TANK'}
+            </span>
           </div>
 
           {/* Hull Tank Cross Section Polygon */}
           <div className="w-full h-44 sm:h-52 bg-slate-800 p-2 hull-mask relative shadow-inner">
-            {/* Internal Tank Chamber */}
             <div className="w-full h-full bg-slate-900 relative rounded-b-xl overflow-hidden flex flex-col justify-end">
-              {/* Waterline Grid & Level Markers */}
               <div className="absolute inset-0 grid grid-rows-4 pointer-events-none z-10 border-dashed border-slate-700/60 opacity-60">
                 <div className="border-b border-slate-700/60 flex items-end justify-between px-2 text-[9px] font-mono text-slate-400">
                   <span>75%</span>
@@ -117,7 +155,6 @@ export function HullVisualizer() {
                 </div>
               </div>
 
-              {/* Deadstock Visual Floor */}
               <div
                 style={{ height: `${deadstockPct}%` }}
                 className="absolute bottom-0 inset-x-0 bg-rose-500/20 border-t border-rose-500/40 z-10 pointer-events-none flex items-center justify-center"
@@ -127,7 +164,6 @@ export function HullVisualizer() {
                 </span>
               </div>
 
-              {/* Liquid Fuel Fill Body */}
               <div
                 style={{ height: `${fillPct}%` }}
                 className="w-full bg-gradient-to-t from-amber-600 via-amber-500 to-amber-400 transition-all duration-700 ease-out relative liquid-wave"
@@ -140,10 +176,8 @@ export function HullVisualizer() {
             </div>
           </div>
 
-          {/* Keel / Baseline Reference */}
           <div className="w-2/5 h-1.5 bg-slate-600 mx-auto rounded-b" />
 
-          {/* Waterline Draft Indicators Left & Right */}
           <div className="absolute -left-6 bottom-4 text-[9px] font-mono text-slate-500 flex flex-col items-center">
             <span>FWD</span>
             <span>{fwdDraft}</span>
@@ -155,8 +189,46 @@ export function HullVisualizer() {
         </div>
       </div>
 
+      {/* Multi-Storage Quick Comparison Grid when viewing ALL */}
+      {isAll && summary.storageSummaries.length > 1 && (
+        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {summary.storageSummaries.map((st) => (
+            <button
+              key={st.id}
+              type="button"
+              onClick={() => setSelectedStorageId(st.id)}
+              className="text-left p-3 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition"
+            >
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-slate-800 truncate">
+                  {st.name}
+                </span>
+                <span className="font-mono font-bold text-sky-700 shrink-0">
+                  {st.fillPct.toFixed(0)}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-slate-500 mt-0.5">
+                <span className="truncate">
+                  {st.cargoType || 'Unspecified Cargo'}
+                  {st.location ? ` • ${st.location}` : ''}
+                </span>
+                <span className="font-mono font-semibold text-slate-700 shrink-0 ml-2">
+                  {formatNumber(st.bookRob)} / {formatNumber(st.totalCapacity)} L
+                </span>
+              </div>
+              <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1.5">
+                <div
+                  className="h-full bg-amber-500 rounded-full transition-all"
+                  style={{ width: `${st.fillPct}%` }}
+                />
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Hull Footer Metrics */}
-      <div className="grid grid-cols-2 gap-3 pt-2 text-center text-xs">
+      <div className="grid grid-cols-2 gap-3 pt-3 text-center text-xs">
         <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200">
           <span className="text-slate-500 block text-[10px] font-semibold uppercase">
             Total Capacity

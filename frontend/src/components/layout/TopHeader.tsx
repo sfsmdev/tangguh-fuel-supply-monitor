@@ -74,7 +74,7 @@ export function TopHeader({ onToggleMobileMenu }: TopHeaderProps) {
                   Tangguh Fuel Supply Monitoring
                 </span>
                 <span className="hidden md:inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-sky-50 text-sky-700 border border-sky-200">
-                  Biofuel B50
+                  Samudera Energi Tangguh
                 </span>
               </div>
               <p className="text-xs text-slate-500 hidden sm:block">

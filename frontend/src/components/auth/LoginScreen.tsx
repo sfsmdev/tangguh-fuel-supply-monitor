@@ -95,7 +95,7 @@ export function LoginScreen() {
             <div className="h-12 px-3.5 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center shadow-sm">
               <img
                 src="/logos/samudera-logo.png"
-                alt="Samudera Indonesia"
+                alt="Samudera Energi Tangguh"
                 className="h-7 max-w-[145px] object-contain"
               />
             </div>
@@ -106,7 +106,7 @@ export function LoginScreen() {
             Welcome
           </h1>
           <p className="text-xs text-slate-600 mt-1 font-medium">
-            Tangguh Fuel Supply Monitoring • Offshore Operations
+            Samudera Energi Tangguh • Offshore Fuel Supply Operations
           </p>
 
           {/* Live WIT Clock Pill */}

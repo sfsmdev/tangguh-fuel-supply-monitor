@@ -123,11 +123,17 @@ export class ClientService {
       updatedAt: new Date().toISOString(),
     };
 
-    // Synchronize renamed client across all bunkerings and forecastDispatches
+    // Synchronize renamed client across bunkerings, topups, forecasts, and storage opening ROBs
     const updatedBunkerings = state.bunkerings.map((b) =>
       b.contractor.toLowerCase() === oldName.toLowerCase()
         ? { ...b, contractor: cleanName }
         : b
+    );
+
+    const updatedTopups = state.topups.map((t) =>
+      (t.client || '').toLowerCase() === oldName.toLowerCase()
+        ? { ...t, client: cleanName }
+        : t
     );
 
     const updatedForecastDispatches = state.forecastDispatches.map((fd) =>
@@ -136,11 +142,33 @@ export class ClientService {
         : fd
     );
 
+    const updatedForecastTopups = state.forecastTopups.map((ft) =>
+      (ft.client || '').toLowerCase() === oldName.toLowerCase()
+        ? { ...ft, client: cleanName }
+        : ft
+    );
+
+    const updatedStorages = (state.storages || []).map((s) => {
+      if (!s.clientInitialRobs) return s;
+      const nextMap: Record<string, number> = {};
+      Object.entries(s.clientInitialRobs).forEach(([k, v]) => {
+        if (k.toLowerCase() === oldName.toLowerCase()) {
+          nextMap[cleanName] = (nextMap[cleanName] || 0) + (Number(v) || 0);
+        } else {
+          nextMap[k] = (nextMap[k] || 0) + (Number(v) || 0);
+        }
+      });
+      return { ...s, clientInitialRobs: nextMap };
+    });
+
     const nextState: AppOperationalState = {
       ...state,
       clients: state.clients.map((c) => (c.id === clientId ? updatedClient : c)),
+      storages: updatedStorages,
       bunkerings: updatedBunkerings,
+      topups: updatedTopups,
       forecastDispatches: updatedForecastDispatches,
+      forecastTopups: updatedForecastTopups,
     };
 
     return { state: nextState, client: updatedClient };

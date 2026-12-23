@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Chart as ChartJS,
   ArcElement,
@@ -19,6 +19,8 @@ import {
   calculateSummary,
   formatNumber,
   getNowWIT,
+  resolveRecordStorageId,
+  resolveStorages,
 } from '@backend/index';
 
 ChartJS.register(
@@ -34,8 +36,11 @@ ChartJS.register(
 );
 
 export function ContractorDistributionCard() {
-  const { state, currentUser, setClientModalOpen } = useAppStore();
-  const summary = calculateSummary(state);
+  const { state, currentUser, selectedStorageId, setClientModalOpen } =
+    useAppStore();
+  const [chartMode, setChartMode] = useState<'stock' | 'dispatched'>('stock');
+
+  const summary = calculateSummary(state, selectedStorageId);
   const canManageClients = Boolean(
     currentUser?.canManageClients ||
       currentUser?.roleCode === 'admin' ||
@@ -44,10 +49,13 @@ export function ContractorDistributionCard() {
       currentUser?.canEditOperations
   );
 
-  const clientValues = state.clients.map(
-    (c) => summary.clientTotals[c.name] || 0
-  );
-  const totalClientDispatched = clientValues.reduce((a, b) => a + b, 0);
+  const clientValues = state.clients.map((c) => {
+    if (chartMode === 'stock') {
+      return Math.max(0, summary.clientStocks[c.name]?.remainingRob || 0);
+    }
+    return summary.clientTotals[c.name] || 0;
+  });
+  const totalChartValue = clientValues.reduce((a, b) => a + b, 0);
 
   const doughnutData = {
     labels: state.clients.map((c) => c.name),
@@ -65,14 +73,14 @@ export function ContractorDistributionCard() {
   return (
     <div className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between mb-1">
+        <div className="flex items-center justify-between gap-2 mb-1">
           <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
             <i className="fa-solid fa-chart-pie text-sky-500" />
-            <span>Cumulative Contractor Share</span>
+            <span>Client Stock &amp; Share</span>
           </h2>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              {state.clients.length} Contractors
+              {state.clients.length} Clients
             </span>
             {canManageClients && (
               <button
@@ -86,19 +94,49 @@ export function ContractorDistributionCard() {
             )}
           </div>
         </div>
-        <p className="text-xs text-slate-500">
-          Exclusive bunker dispatch volume distribution.
-        </p>
+
+        {/* Toggle Mode: Remaining Stock vs Cumulative Dispatched */}
+        <div className="flex items-center justify-between gap-2 mt-2">
+          <p className="text-xs text-slate-500">
+            {chartMode === 'stock'
+              ? 'Remaining ROB balance per client.'
+              : 'Cumulative bunker dispatch distribution.'}
+          </p>
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-bold shrink-0">
+            <button
+              type="button"
+              onClick={() => setChartMode('stock')}
+              className={`px-2 py-0.5 rounded-md transition ${
+                chartMode === 'stock'
+                  ? 'bg-sky-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Sisa ROB
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode('dispatched')}
+              className={`px-2 py-0.5 rounded-md transition ${
+                chartMode === 'dispatched'
+                  ? 'bg-amber-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Dispatched
+            </button>
+          </div>
+        </div>
 
         {/* Doughnut Chart Container */}
-        <div className="relative h-52 sm:h-56 mt-4 flex items-center justify-center">
-          {state.clients.length > 0 && totalClientDispatched > 0 ? (
+        <div className="relative h-48 sm:h-52 mt-4 flex items-center justify-center">
+          {state.clients.length > 0 && totalChartValue > 0 ? (
             <Doughnut
               data={doughnutData}
               options={{
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '72%',
+                cutout: '70%',
                 plugins: {
                   legend: { display: false },
                 },
@@ -126,7 +164,11 @@ export function ContractorDistributionCard() {
               ) : (
                 <>
                   <i className="fa-solid fa-gas-pump text-3xl mb-2 text-slate-300" />
-                  <span>No B50 bunker dispatches recorded yet.</span>
+                  <span>
+                    {chartMode === 'stock'
+                      ? 'No allocated client stock balance yet.'
+                      : 'No bunker dispatches recorded yet.'}
+                  </span>
                 </>
               )}
             </div>
@@ -134,31 +176,47 @@ export function ContractorDistributionCard() {
         </div>
       </div>
 
-      {/* Dynamic Legend Table (Scrollable for Unlimited Clients) */}
-      <div className="space-y-2 mt-4 pt-3 border-t border-slate-100 max-h-52 overflow-y-auto pr-1">
+      {/* Dynamic Legend Table */}
+      <div className="space-y-2.5 mt-4 pt-3 border-t border-slate-100 max-h-56 overflow-y-auto pr-1">
         {state.clients.map((client) => {
-          const vol = summary.clientTotals[client.name] || 0;
+          const stock = summary.clientStocks[client.name];
+          const remaining = stock?.remainingRob ?? 0;
+          const dispatched = summary.clientTotals[client.name] || 0;
+          const displayVal = chartMode === 'stock' ? remaining : dispatched;
           const pct =
-            totalClientDispatched > 0
-              ? ((vol / totalClientDispatched) * 100).toFixed(0)
+            totalChartValue > 0 && displayVal > 0
+              ? ((displayVal / totalChartValue) * 100).toFixed(0)
               : '0';
           return (
-            <div
-              key={client.id}
-              className="flex items-center justify-between text-xs"
-            >
-              <div className="flex items-center gap-2 min-w-0">
+            <div key={client.id} className="space-y-0.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: client.color }}
+                  />
+                  <span className="font-bold text-slate-700 truncate">
+                    {client.name}
+                  </span>
+                </div>
                 <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: client.color }}
-                />
-                <span className="font-bold text-slate-700 truncate">
-                  {client.name}
+                  className={`font-mono font-bold shrink-0 ${
+                    chartMode === 'stock' && remaining < 0
+                      ? 'text-rose-600'
+                      : 'text-slate-900'
+                  }`}
+                >
+                  {formatNumber(displayVal)} L ({pct}%)
                 </span>
               </div>
-              <span className="font-mono font-bold text-slate-900 shrink-0">
-                {formatNumber(vol)} L ({pct}%)
-              </span>
+              <div className="flex items-center justify-between text-[10px] text-slate-400 pl-4 font-mono">
+                <span>
+                  Top-Up: +{formatNumber(stock?.totalTopup || 0)} L
+                </span>
+                <span>
+                  Out: -{formatNumber(dispatched)} L
+                </span>
+              </div>
             </div>
           );
         })}
@@ -168,7 +226,13 @@ export function ContractorDistributionCard() {
 }
 
 export function DispatchTrendlineCard() {
-  const { state } = useAppStore();
+  const { state, selectedStorageId } = useAppStore();
+  const storages = resolveStorages(state);
+  const isAll = selectedStorageId === 'ALL';
+
+  const scopedBunkerings = state.bunkerings.filter(
+    (b) => isAll || resolveRecordStorageId(storages, b.storageId) === selectedStorageId
+  );
 
   // Build 14-day historical window in WIT
   const days: { iso: string; label: string }[] = [];
@@ -188,7 +252,7 @@ export function DispatchTrendlineCard() {
   const datasets = state.clients.map((client) => ({
     label: client.name,
     data: days.map((day) =>
-      state.bunkerings
+      scopedBunkerings
         .filter(
           (b) =>
             b.date === day.iso &&
@@ -203,7 +267,7 @@ export function DispatchTrendlineCard() {
     borderWidth: 2,
   }));
 
-  const hasTrendData = state.bunkerings.some((b) =>
+  const hasTrendData = scopedBunkerings.some((b) =>
     days.some((d) => d.iso === b.date)
   );
 
@@ -251,26 +315,13 @@ export function DispatchTrendlineCard() {
             scales: {
               y: {
                 beginAtZero: true,
-                grid: { color: '#E2E8F0' },
-                ticks: {
-                  font: { family: 'JetBrains Mono', size: 10 },
-                },
-              },
-              x: {
-                grid: { display: false },
-                ticks: {
-                  font: { family: 'JetBrains Mono', size: 10 },
-                },
               },
             },
           }}
         />
         {!hasTrendData && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-white/90 text-slate-400 text-xs">
-            <i className="fa-solid fa-chart-simple text-3xl mb-2 text-slate-300" />
-            <span>
-              Add daily bunker logs to populate trendline visualization.
-            </span>
+          <div className="absolute inset-0 flex items-center justify-center bg-white/75 text-slate-400 text-xs font-medium pointer-events-none">
+            No bunkering dispatches in the last 14 days for this storage scope.
           </div>
         )}
       </div>

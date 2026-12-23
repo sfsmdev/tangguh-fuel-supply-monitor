@@ -6,6 +6,7 @@ import {
   ForecastService,
   formatNumber,
   getWITIsoDate,
+  resolveStorages,
 } from '@backend/index';
 import {
   FloatingForecastChart,
@@ -29,6 +30,10 @@ export function ForecastView() {
   const {
     state,
     currentUser,
+    forecastStorageId,
+    setForecastStorageId,
+    forecastClientFilter,
+    setForecastClientFilter,
     forecastHorizonDays,
     setForecastHorizonDays,
     setClientModalOpen,
@@ -58,7 +63,14 @@ export function ForecastView() {
       currentUser?.canEdit
   );
 
-  const vesselName = state.storageConfig.vesselName || 'SPOB TRANS BILGIT';
+  const storages = resolveStorages(state);
+  const selectedStorageObj =
+    forecastStorageId === 'ALL'
+      ? null
+      : storages.find((s) => s.id === forecastStorageId) || null;
+  const vesselName = selectedStorageObj
+    ? selectedStorageObj.name
+    : `All Floating Storages (${storages.length})`;
   const shoreName = state.storageConfig.shoreTankName || 'SHORE TANK COMBO';
 
   const [shoreBaseInput, setShoreBaseInput] = useState(
@@ -69,7 +81,12 @@ export function ForecastView() {
     setShoreBaseInput(String(state.storageConfig.shoreTankInitialRob || 0));
   }, [state.storageConfig.shoreTankInitialRob]);
 
-  const sim = ForecastService.simulateForecast(state, forecastHorizonDays);
+  const sim = ForecastService.simulateForecast(
+    state,
+    forecastHorizonDays,
+    forecastStorageId,
+    forecastClientFilter
+  );
 
   const handleSaveShoreBase = () => {
     const val = Math.max(0, Number(shoreBaseInput) || 0);
@@ -142,48 +159,89 @@ export function ForecastView() {
         </div>
       </div>
 
-      {/* Horizon Switcher & Quick Base Setting */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-bold text-slate-600 uppercase tracking-wider mr-1">
-            Forecast Horizon:
-          </span>
-          {HORIZON_OPTIONS.map((days) => (
-            <button
-              key={days}
-              type="button"
-              onClick={() => setForecastHorizonDays(days)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                forecastHorizonDays === days
-                  ? 'bg-sky-700 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-              }`}
-            >
-              {days} Days
-            </button>
-          ))}
+      {/* Horizon Switcher, Storage/Client Filters & Quick Base Setting */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider mr-1">
+              Forecast Horizon:
+            </span>
+            {HORIZON_OPTIONS.map((days) => (
+              <button
+                key={days}
+                type="button"
+                onClick={() => setForecastHorizonDays(days)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                  forecastHorizonDays === days
+                    ? 'bg-sky-700 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {days} Days
+              </button>
+            ))}
+          </div>
+
+          {canEdit && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600">
+                Shore Tank Base ROB (L):
+              </span>
+              <input
+                type="number"
+                value={shoreBaseInput}
+                onChange={(e) => setShoreBaseInput(e.target.value)}
+                className="w-32 px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              <button
+                type="button"
+                onClick={handleSaveShoreBase}
+                className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
+              >
+                Save Base
+              </button>
+            </div>
+          )}
         </div>
 
-        {canEdit && (
+        {/* Storage & Client Projection Filters */}
+        <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-slate-100">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-600">
-              Shore Tank Base ROB (L):
+            <span className="text-[11px] font-bold text-slate-500 uppercase">
+              Storage:
             </span>
-            <input
-              type="number"
-              value={shoreBaseInput}
-              onChange={(e) => setShoreBaseInput(e.target.value)}
-              className="w-32 px-2.5 py-1.5 text-xs font-mono font-bold rounded-lg border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-            <button
-              type="button"
-              onClick={handleSaveShoreBase}
-              className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
+            <select
+              value={forecastStorageId}
+              onChange={(e) => setForecastStorageId(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
             >
-              Save Base
-            </button>
+              <option value="ALL">All Floating Storages ({storages.length})</option>
+              {storages.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-slate-500 uppercase">
+              Client:
+            </span>
+            <select
+              value={forecastClientFilter}
+              onChange={(e) => setForecastClientFilter(e.target.value)}
+              className="px-3 py-1.5 text-xs font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
+            >
+              <option value="ALL">All Clients (Combined + Breakdown)</option>
+              {state.clients.map((c) => (
+                <option key={c.id} value={c.name}>
+                  {c.name} (Sisa: {formatNumber(sim.liveClientRobs[c.name.toUpperCase()] || 0)} L)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* DLAH Multi-Horizon Summary Cards (10, 14, 30, 60, 90 Days) */}
@@ -467,6 +525,50 @@ export function ForecastView() {
                 })}
               </tr>
 
+              {/* Projected Per-Client Closing ROB Rows */}
+              {state.clients
+                .filter(
+                  (c) =>
+                    forecastClientFilter === 'ALL' ||
+                    c.name.toUpperCase() === forecastClientFilter.toUpperCase()
+                )
+                .map((client) => {
+                  const upper = client.name.toUpperCase();
+                  return (
+                    <tr
+                      key={`crob_${client.id}`}
+                      className="bg-slate-50/50 text-[11px]"
+                    >
+                      <td className="p-2.5 sticky left-0 bg-slate-50 z-10 border-r border-slate-200 font-semibold text-slate-700 shadow-xs">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: client.color }}
+                          />
+                          <span className="truncate">
+                            {client.name} Sisa ROB
+                          </span>
+                        </div>
+                      </td>
+                      {sim.floatingTimeline.map((t) => {
+                        const val = t.clientClosingRobs?.[upper] ?? 0;
+                        return (
+                          <td
+                            key={`crob_${client.id}_${t.iso}`}
+                            className={`p-2 text-center font-mono border-r border-slate-200 ${
+                              val < 0
+                                ? 'text-rose-700 bg-rose-50/60 font-bold'
+                                : 'text-slate-700 font-semibold'
+                            }`}
+                          >
+                            {formatNumber(val)} L
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+
               {/* Projected ROB (L) Summary Row */}
               <tr className="bg-slate-50 font-bold border-t-2 border-slate-300">
                 <td className="p-3 sticky left-0 bg-slate-50 z-10 border-r border-slate-200 text-sky-900 shadow-xs">
@@ -516,6 +618,9 @@ export function ForecastView() {
       <FloatingForecastChart
         vesselName={vesselName}
         timeline={sim.floatingTimeline}
+        clients={state.clients}
+        clientFilter={forecastClientFilter}
+        totalCapacity={sim.totalCapacity}
         safetyThreshold={sim.safetyThreshold}
       />
 

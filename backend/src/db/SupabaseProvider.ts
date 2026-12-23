@@ -199,6 +199,20 @@ async function syncRelationalTablesRest(
     const nowMs = Date.now();
     const specs: TableSyncSpec[] = [
       {
+        table: 'floating_storages',
+        rows: (state.storages || []).map((s) => ({
+          id: s.id,
+          name: s.name || 'SPOB TRANS BILGIT',
+          total_capacity: Math.max(0, Number(s.totalCapacity) || 0),
+          deadstock: Math.max(0, Number(s.deadstock) || 0),
+          initial_opening_rob: Math.max(0, Number(s.initialOpeningRob) || 0),
+          client_initial_robs: s.clientInitialRobs || {},
+          cargo_type: s.cargoType || '',
+          location: s.location || '',
+          updated_at: new Date().toISOString(),
+        })),
+      },
+      {
         table: 'clients',
         rows: (state.clients || []).map((c) => ({
           id: c.id,
@@ -213,19 +227,23 @@ async function syncRelationalTablesRest(
         table: 'bunkerings',
         rows: (state.bunkerings || []).map((b) => ({
           id: b.id,
+          storage_id: b.storageId || 'storage_default',
           date: b.date || '',
           contractor: toUpperName(b.contractor),
           vessel_name: b.vesselName || '',
+          cargo_type: b.cargoType || '',
           volume: Math.max(0, Number(b.volume) || 0),
           start_time: b.startTime || '08:00',
           end_time: b.endTime || '10:00',
           flow_rate: Number(b.flowRate) || 0,
+          documents: b.documents || {},
         })),
       },
       {
         table: 'soundings',
         rows: (state.soundings || []).map((s) => ({
           id: s.id,
+          storage_id: s.storageId || 'storage_default',
           date: s.date || '',
           time: s.time || '08:00',
           liters: Math.max(0, Number(s.liters) || 0),
@@ -247,6 +265,9 @@ async function syncRelationalTablesRest(
         // created_at preserves list order (newest first) for relational reporting
         rows: (state.topups || []).map((t, idx) => ({
           id: t.id,
+          storage_id: t.storageId || 'storage_default',
+          client: toUpperName(t.client),
+          cargo_type: t.cargoType || '',
           vessel: t.vessel || '',
           volume: Math.max(0, Number(t.volume) || 0),
           load_port: t.loadPort || 'Balikpapan',
@@ -263,9 +284,11 @@ async function syncRelationalTablesRest(
         table: 'forecast_dispatches',
         rows: (state.forecastDispatches || []).map((fd) => ({
           id: fd.id,
+          storage_id: fd.storageId || 'storage_default',
           date: fd.date || '',
           client: toUpperName(fd.client),
           vessel: fd.vessel || '',
+          cargo_type: fd.cargoType || '',
           volume: Math.max(0, Number(fd.volume) || 0),
         })),
       },
@@ -273,6 +296,9 @@ async function syncRelationalTablesRest(
         table: 'forecast_topups',
         rows: (state.forecastTopups || []).map((ft) => ({
           id: ft.id,
+          storage_id: ft.storageId || 'storage_default',
+          client: toUpperName(ft.client),
+          cargo_type: ft.cargoType || '',
           date: ft.date || '',
           vessel: ft.vessel || '',
           floating_volume: Math.max(0, Number(ft.floatingVolume) || 0),

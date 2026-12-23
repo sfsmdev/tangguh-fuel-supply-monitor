@@ -7,14 +7,26 @@ import {
   BunkeringRecord,
   calculateFlowRate,
   calculateSummary,
+  DispatchDocuments,
   formatNumber,
+  getClientAvailableStock,
   getWITIsoDate,
   getWITIsoDateTime,
   getWITIsoTime,
   normalizeExcelDate,
   normalizeExcelTime,
+  resolveRecordStorageId,
+  resolveStorages,
   TopupStatus,
+  TransactionDocument,
 } from '@backend/index';
+import { CargoTypeInput } from '@/components/common/CargoTypeInput';
+import {
+  collectDispatchDocuments,
+  downloadDocumentsAsZip,
+  downloadSingleDocument,
+  formatFileSize,
+} from '@/lib/zipUtils';
 import { downloadBunkeringExcelTemplate } from '@/lib/exportUtils';
 import {
   X,
@@ -31,6 +43,7 @@ import {
   Info,
   Eye,
   EyeOff,
+  FileText,
 } from 'lucide-react';
 
 export function OperationalModals() {
@@ -44,6 +57,12 @@ export function OperationalModals() {
     setQuickRobModalOpen,
     isBulkImportModalOpen,
     setBulkImportModalOpen,
+    selectedStorageId,
+    forecastStorageId,
+    storageModal,
+    setStorageModal,
+    dispatchDocsModal,
+    setDispatchDocsModal,
     dispatchModal,
     setDispatchModal,
     soundingModal,
@@ -90,6 +109,55 @@ export function OperationalModals() {
     currentUser?.canDelete || canDeleteOperations || canDeleteForecast
   );
 
+  // Helper: resolve storage list
+  const storages = resolveStorages(state);
+  const defaultActiveStorageId =
+    selectedStorageId && selectedStorageId !== 'ALL' && storages.some((s) => s.id === selectedStorageId)
+      ? selectedStorageId
+      : storages[0].id;
+  const defaultForecastStorageId =
+    forecastStorageId && forecastStorageId !== 'ALL' && storages.some((s) => s.id === forecastStorageId)
+      ? forecastStorageId
+      : defaultActiveStorageId;
+
+  // --- 0. MULTI-FLOATING STORAGE MODAL STATE ---
+  const [stgName, setStgName] = useState('');
+  const [stgCapacity, setStgCapacity] = useState('5000000');
+  const [stgDeadstock, setStgDeadstock] = useState('0');
+  const [stgOpeningRob, setStgOpeningRob] = useState('0');
+  const [stgCargoType, setStgCargoType] = useState('');
+  const [stgLocation, setStgLocation] = useState('');
+  const [stgClientOpenings, setStgClientOpenings] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (storageModal.isOpen) {
+      const item = storageModal.editItem;
+      if (item) {
+        setStgName(item.name || '');
+        setStgCapacity(String(item.totalCapacity || 0));
+        setStgDeadstock(String(item.deadstock || 0));
+        setStgOpeningRob(String(item.initialOpeningRob || 0));
+        setStgCargoType(item.cargoType || '');
+        setStgLocation(item.location || '');
+        const mapped: Record<string, string> = {};
+        if (item.clientInitialRobs) {
+          Object.entries(item.clientInitialRobs).forEach(([k, v]) => {
+            mapped[k] = String(v || 0);
+          });
+        }
+        setStgClientOpenings(mapped);
+      } else {
+        setStgName('');
+        setStgCapacity('5000000');
+        setStgDeadstock('0');
+        setStgOpeningRob('0');
+        setStgCargoType('');
+        setStgLocation('');
+        setStgClientOpenings({});
+      }
+    }
+  }, [storageModal]);
+
   // --- 1. SWITCH USER STATE ---
   const [loginUser, setLoginUser] = useState('');
   const [loginPass, setLoginPass] = useState('');
@@ -104,34 +172,98 @@ export function OperationalModals() {
   }, [isQuickRobModalOpen, state.storageConfig.initialOpeningRob]);
 
   // --- 3. DAILY BUNKER DISPATCH FORM STATE ---
+  const [dispStorageId, setDispStorageId] = useState('');
   const [dispDate, setDispDate] = useState('');
   const [dispClient, setDispClient] = useState('');
   const [dispVessel, setDispVessel] = useState('');
+  const [dispCargoType, setDispCargoType] = useState('');
   const [dispVolume, setDispVolume] = useState('');
   const [dispStart, setDispStart] = useState('08:00');
   const [dispEnd, setDispEnd] = useState('10:00');
+  const [dispDocs, setDispDocs] = useState<DispatchDocuments>({});
 
   useEffect(() => {
     if (dispatchModal.isOpen) {
       const item = dispatchModal.editItem;
       if (item) {
+        setDispStorageId(resolveRecordStorageId(storages, item.storageId));
         setDispDate(item.date);
         setDispClient(item.contractor);
         setDispVessel(item.vesselName);
+        setDispCargoType(item.cargoType || '');
         setDispVolume(String(item.volume));
         setDispStart(item.startTime);
         setDispEnd(item.endTime);
+        setDispDocs({
+          bunkerRequest: item.documents?.bunkerRequest || null,
+          bunkerPermit: item.documents?.bunkerPermit || null,
+          bdn: item.documents?.bdn || null,
+        });
       } else {
+        const stg = storages.find((s) => s.id === defaultActiveStorageId) || storages[0];
+        setDispStorageId(stg.id);
         setDispDate(getWITIsoDate());
         setDispClient(state.clients[0]?.name || '');
         setDispVessel('');
+        setDispCargoType(stg.cargoType || '');
         setDispVolume('');
         setDispStart('08:00');
         setDispEnd('10:00');
+        setDispDocs({});
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dispatchModal]);
+
+  const handleDispatchDocUpload = (
+    slot: keyof DispatchDocuments,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const allowedExt = /\.(pdf|jpg|jpeg|png|docx)$/i;
+    if (!allowedExt.test(file.name)) {
+      store.showToast(
+        'Format file tidak didukung. Gunakan PDF, JPG, PNG, atau DOCX.',
+        'error'
+      );
+      return;
+    }
+    const maxBytes = 5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      store.showToast(
+        'Ukuran file terlalu besar (maksimal 5 MB per dokumen).',
+        'error'
+      );
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const dataUrl = String(ev.target?.result || '');
+      if (!dataUrl) return;
+      const docObj: TransactionDocument = {
+        name: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        size: file.size,
+        dataUrl,
+        uploadedAt: new Date().toISOString(),
+      };
+      setDispDocs((prev) => ({ ...prev, [slot]: docObj }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Live available stock for selected Client on selected Storage
+  const dispAvailableStock = dispClient
+    ? getClientAvailableStock(
+        state,
+        dispStorageId || defaultActiveStorageId,
+        dispClient,
+        dispatchModal.editItem?.id
+      )
+    : 0;
+  const dispExceedsStock = (Number(dispVolume) || 0) > dispAvailableStock;
 
   // Keep dispClient synchronized when clients are added/renamed/deleted while modal is open
   useEffect(() => {
@@ -199,9 +331,13 @@ export function OperationalModals() {
               '10:00'
             );
             return {
+              storageId: defaultActiveStorageId,
               date,
               contractor,
               vesselName,
+              cargoType: String(
+                r['Jenis Cargo'] || r['Cargo Type'] || r.cargoType || ''
+              ).trim(),
               volume,
               startTime,
               endTime,
@@ -218,6 +354,7 @@ export function OperationalModals() {
   };
 
   // --- 5. SOUNDING FORM STATE ---
+  const [sndStorageId, setSndStorageId] = useState('');
   const [sndDate, setSndDate] = useState('');
   const [sndTime, setSndTime] = useState('');
   const [sndLiters, setSndLiters] = useState('');
@@ -231,6 +368,7 @@ export function OperationalModals() {
     if (soundingModal.isOpen) {
       const item = soundingModal.editItem;
       if (item) {
+        setSndStorageId(resolveRecordStorageId(storages, item.storageId));
         setSndDate(item.date);
         setSndTime(item.time);
         setSndLiters(String(item.liters));
@@ -240,6 +378,7 @@ export function OperationalModals() {
         setSndDocName(item.docName || null);
         setSndDocDataUrl(item.docDataUrl || null);
       } else {
+        setSndStorageId(defaultActiveStorageId);
         setSndDate(getWITIsoDate());
         setSndTime(getWITIsoTime());
         setSndLiters('');
@@ -250,9 +389,13 @@ export function OperationalModals() {
         setSndDocDataUrl(null);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [soundingModal]);
 
   // --- 6. TOPUP FORM STATE ---
+  const [topStorageId, setTopStorageId] = useState('');
+  const [topClient, setTopClient] = useState('');
+  const [topCargoType, setTopCargoType] = useState('');
   const [topVessel, setTopVessel] = useState('');
   const [topVolume, setTopVolume] = useState('');
   const [topLoadPort, setTopLoadPort] = useState('Balikpapan');
@@ -267,6 +410,9 @@ export function OperationalModals() {
     if (topupModal.isOpen) {
       const item = topupModal.editItem;
       if (item) {
+        setTopStorageId(resolveRecordStorageId(storages, item.storageId));
+        setTopClient(item.client || '');
+        setTopCargoType(item.cargoType || '');
         setTopVessel(item.vessel);
         setTopVolume(String(item.volume));
         setTopLoadPort(item.loadPort);
@@ -279,10 +425,14 @@ export function OperationalModals() {
       } else {
         const dt = getWITIsoDateTime();
         const initialStatus = topupModal.defaultStatus || 'Planned';
+        const stg = storages.find((s) => s.id === defaultActiveStorageId) || storages[0];
+        setTopStorageId(stg.id);
+        setTopClient(state.clients[0]?.name || '');
+        setTopCargoType(stg.cargoType || '');
         setTopVessel('');
         setTopVolume('');
         setTopLoadPort('Balikpapan');
-        setTopDischPort('Tangguh Offshore');
+        setTopDischPort(stg.name || 'Tangguh Offshore');
         setTopEtd(dt);
         setTopEta(dt);
         setTopAtd(initialStatus === 'Completed' ? dt : '');
@@ -290,28 +440,36 @@ export function OperationalModals() {
         setTopStatus(initialStatus);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topupModal]);
 
   // --- 7. FORECAST DISTRIBUTION FORM STATE ---
+  const [fcDispStorageId, setFcDispStorageId] = useState('');
   const [fcDispDate, setFcDispDate] = useState('');
   const [fcDispClient, setFcDispClient] = useState('');
   const [fcDispVessel, setFcDispVessel] = useState('');
+  const [fcDispCargoType, setFcDispCargoType] = useState('');
   const [fcDispVolume, setFcDispVolume] = useState('');
 
   useEffect(() => {
     if (forecastDispatchModal.isOpen) {
       const item = forecastDispatchModal.editItem;
       if (item) {
+        setFcDispStorageId(resolveRecordStorageId(storages, item.storageId));
         setFcDispDate(item.date);
         setFcDispClient(item.client);
         setFcDispVessel(item.vessel);
+        setFcDispCargoType(item.cargoType || '');
         setFcDispVolume(String(item.volume));
       } else {
+        const stg = storages.find((s) => s.id === defaultForecastStorageId) || storages[0];
+        setFcDispStorageId(stg.id);
         setFcDispDate(forecastDispatchModal.defaultDate || getWITIsoDate());
         setFcDispClient(
           forecastDispatchModal.defaultClient || state.clients[0]?.name || ''
         );
         setFcDispVessel('');
+        setFcDispCargoType(stg.cargoType || '');
         setFcDispVolume('');
       }
     }
@@ -329,6 +487,9 @@ export function OperationalModals() {
   }, [state.clients, forecastDispatchModal.isOpen, fcDispClient]);
 
   // --- 8. FORECAST TOP-UP FORM STATE ---
+  const [fcTopStorageId, setFcTopStorageId] = useState('');
+  const [fcTopClient, setFcTopClient] = useState('');
+  const [fcTopCargoType, setFcTopCargoType] = useState('');
   const [fcTopDate, setFcTopDate] = useState('');
   const [fcTopVessel, setFcTopVessel] = useState('');
   const [fcTopTarget, setFcTopTarget] = useState<'floating' | 'shore' | 'both'>(
@@ -341,6 +502,9 @@ export function OperationalModals() {
     if (forecastTopupModal.isOpen) {
       const item = forecastTopupModal.editItem;
       if (item) {
+        setFcTopStorageId(resolveRecordStorageId(storages, item.storageId));
+        setFcTopClient(item.client || '');
+        setFcTopCargoType(item.cargoType || '');
         setFcTopDate(item.date);
         setFcTopVessel(item.vessel);
         const hasF = Number(item.floatingVolume) > 0;
@@ -351,6 +515,10 @@ export function OperationalModals() {
         setFcTopFloatingVol(String(item.floatingVolume || ''));
         setFcTopShoreVol(String(item.shoreVolume || ''));
       } else {
+        const stg = storages.find((s) => s.id === defaultForecastStorageId) || storages[0];
+        setFcTopStorageId(stg.id);
+        setFcTopClient(state.clients[0]?.name || '');
+        setFcTopCargoType(stg.cargoType || '');
         setFcTopDate(forecastTopupModal.defaultDate || getWITIsoDate());
         setFcTopVessel('');
         setFcTopTarget(forecastTopupModal.defaultTarget || 'floating');
@@ -358,6 +526,7 @@ export function OperationalModals() {
         setFcTopShoreVol('');
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forecastTopupModal]);
 
   return (
@@ -370,7 +539,7 @@ export function OperationalModals() {
               <div className="flex items-center space-x-3">
                 <img
                   src="/logos/samudera-logo.png"
-                  alt="Samudera Indonesia"
+                  alt="Samudera Energi Tangguh"
                   className="h-7 max-w-[120px] object-contain"
                 />
                 <span className="text-xs font-bold text-slate-600">
@@ -517,11 +686,11 @@ export function OperationalModals() {
       {/* 3. DAILY BUNKER DISPATCH ENTRY/EDIT MODAL */}
       {dispatchModal.isOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden">
-            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
               <h3 className="text-sm font-bold text-slate-900">
                 {dispatchModal.editItem
-                  ? 'Edit Bunker Dispatch Log'
+                  ? 'Edit Bunker Dispatch Log & Documents'
                   : 'New Bunker Dispatch Log'}
               </h3>
               <button
@@ -547,47 +716,61 @@ export function OperationalModals() {
                   store.showToast('Dispatched volume must be greater than 0 L.', 'error');
                   return;
                 }
-                const currentBookRob = calculateSummary(state).bookRob;
-
-                const executeSave = () => {
-                  store.saveBunkering({
-                    id: dispatchModal.editItem?.id,
-                    date: dispDate,
-                    contractor: dispClient,
-                    vesselName: dispVessel.trim(),
-                    volume,
-                    startTime: dispStart,
-                    endTime: dispEnd,
-                  });
-                  setDispatchModal({ isOpen: false, editItem: null });
-                };
-
-                // Peringatan dan konfirmasi jika volume dispatch melebihi Book ROB
-                if (volume > currentBookRob) {
-                  store.openConfirm(
-                    'Warning: Volume Exceeds Book ROB',
-                    `Dispatched volume (${formatNumber(volume)} L) exceeds Current Book ROB (${formatNumber(currentBookRob)} L). Remaining Book ROB will be negative (${formatNumber(currentBookRob - volume)} L). Do you still want to proceed with this dispatch?`,
-                    executeSave,
-                    'Yes, Proceed'
+                if (volume > dispAvailableStock) {
+                  store.showToast(
+                    `Volume Dispatch (${formatNumber(
+                      volume
+                    )} L) melebihi sisa stock ${dispClient} (${formatNumber(
+                      dispAvailableStock
+                    )} L) di storage terpilih.`,
+                    'error'
                   );
-                } else {
-                  executeSave();
+                  return;
+                }
+
+                const ok = store.saveBunkering({
+                  id: dispatchModal.editItem?.id,
+                  storageId: dispStorageId || defaultActiveStorageId,
+                  date: dispDate,
+                  contractor: dispClient,
+                  vesselName: dispVessel.trim(),
+                  cargoType: dispCargoType.trim(),
+                  volume,
+                  startTime: dispStart,
+                  endTime: dispEnd,
+                  documents: dispDocs,
+                });
+                if (ok) {
+                  setDispatchModal({ isOpen: false, editItem: null });
                 }
               }}
-              className="p-5 space-y-4"
+              className="p-5 space-y-4 overflow-y-auto"
             >
-              <div className="grid grid-cols-2 gap-3">
+              {/* Storage Asal & Client */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Dispatch Date
+                    Floating Storage Asal
                   </label>
-                  <input
-                    type="date"
+                  <select
                     required
-                    value={dispDate}
-                    onChange={(e) => setDispDate(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
-                  />
+                    value={dispStorageId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setDispStorageId(nextId);
+                      const stg = storages.find((s) => s.id === nextId);
+                      if (!dispatchModal.editItem && stg?.cargoType) {
+                        setDispCargoType(stg.cargoType);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800 bg-white"
+                  >
+                    {storages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -608,27 +791,14 @@ export function OperationalModals() {
 
                   {state.clients.length === 0 ? (
                     <div className="p-2 rounded-xl border border-dashed border-amber-300 bg-amber-50 text-[11px] text-amber-800 space-y-1">
-                      <div>
-                        No clients available. Click &apos;Add Client&apos; to
-                        create one.
-                      </div>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setClientModalOpen(true)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-700 text-white text-[10px] font-bold"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>Add Client</span>
-                        </button>
-                      )}
+                      <div>No clients available. Add one first.</div>
                     </div>
                   ) : (
                     <select
                       required
                       value={dispClient}
                       onChange={(e) => setDispClient(e.target.value)}
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800"
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800 bg-white"
                     >
                       {state.clients.map((c) => (
                         <option key={c.id} value={c.name}>
@@ -640,33 +810,66 @@ export function OperationalModals() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Receiving Vessel Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={dispVessel}
-                  onChange={(e) => setDispVessel(e.target.value)}
-                  placeholder="e.g. TB HIGHLIGHT / CB PACIFIC"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
-                />
+              {/* Date & Jenis Cargo */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Dispatch Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={dispDate}
+                    onChange={(e) => setDispDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Jenis Cargo
+                  </label>
+                  <CargoTypeInput
+                    value={dispCargoType}
+                    onChange={setDispCargoType}
+                    placeholder="Contoh: HSD / Solar, MGO..."
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Dispatched Volume (Liters)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={dispVolume}
-                  onChange={(e) => setDispVolume(e.target.value)}
-                  placeholder="0"
-                  className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border border-slate-300"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Receiving Vessel Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={dispVessel}
+                    onChange={(e) => setDispVessel(e.target.value)}
+                    placeholder="e.g. TB HIGHLIGHT / CB PACIFIC"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Dispatched Volume (Liters)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={dispVolume}
+                    onChange={(e) => setDispVolume(e.target.value)}
+                    placeholder="0"
+                    className={`w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border ${
+                      dispExceedsStock
+                        ? 'border-rose-400 bg-rose-50 text-rose-800 focus:ring-rose-500'
+                        : 'border-slate-300'
+                    }`}
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -696,32 +899,52 @@ export function OperationalModals() {
                 </div>
               </div>
 
-              {/* Live Book ROB & Impact Preview */}
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
-                <div className="flex justify-between text-slate-500">
-                  <span>Current Book ROB:</span>
-                  <span className="font-mono font-bold text-slate-800">
-                    {formatNumber(calculateSummary(state).bookRob)} L
+              {/* Live Client Stock Validation & Impact Preview */}
+              <div
+                className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                  dispExceedsStock
+                    ? 'bg-rose-50 border-rose-300'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="flex justify-between text-slate-600">
+                  <span>
+                    Sisa Stock <strong>{dispClient || '-'}</strong> di Storage:
+                  </span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {formatNumber(dispAvailableStock)} L
                   </span>
                 </div>
                 <div className="flex justify-between items-center pt-1 border-t border-slate-200">
-                  <span className="font-semibold text-slate-700">Projected ROB After Dispatch:</span>
+                  <span className="font-semibold text-slate-700">
+                    Sisa Saldo Client Setelah Dispatch:
+                  </span>
                   <span
                     className={`font-mono font-bold ${
-                      calculateSummary(state).bookRob - (Number(dispVolume) || 0) < 0
-                        ? 'text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200'
+                      dispExceedsStock
+                        ? 'text-rose-700'
                         : 'text-emerald-700'
                     }`}
                   >
                     {formatNumber(
-                      calculateSummary(state).bookRob - (Number(dispVolume) || 0)
+                      dispAvailableStock - (Number(dispVolume) || 0)
                     )}{' '}
                     L
                   </span>
                 </div>
+                {dispExceedsStock && (
+                  <div className="flex items-start gap-1.5 text-[11px] font-bold text-rose-700 pt-1">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>
+                      Jumlah dispatch melebihi sisa stock Client di storage
+                      ini. Catat Top-Up Completed atau Opening ROB terlebih
+                      dahulu.
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-between text-xs">
+              <div className="p-2.5 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-between text-xs">
                 <span className="font-semibold text-sky-900">
                   Calculated Flow Rate:
                 </span>
@@ -730,7 +953,95 @@ export function OperationalModals() {
                 </span>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              {/* 3 Document Upload Slots */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-200">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-sky-600" />
+                    <span>Dokumen Transaksi (PDF, JPG, PNG, DOCX • maks. 5MB)</span>
+                  </h4>
+                </div>
+
+                {(
+                  [
+                    {
+                      key: 'bunkerRequest' as const,
+                      label: '1. Bunker Request Form',
+                    },
+                    {
+                      key: 'bunkerPermit' as const,
+                      label: '2. Bunker Permit',
+                    },
+                    {
+                      key: 'bdn' as const,
+                      label: '3. BDN (Bunker Delivery Note)',
+                    },
+                  ] as const
+                ).map(({ key, label }) => {
+                  const doc = dispDocs[key];
+                  return (
+                    <div
+                      key={key}
+                      className="p-2.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-800 text-[11px]">
+                          {label}
+                        </div>
+                        {doc ? (
+                          <div className="text-[10px] text-emerald-700 font-semibold truncate">
+                            ✓ {doc.name} ({formatFileSize(doc.size)})
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-400">
+                            Belum ada file diupload
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {doc && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => downloadSingleDocument(doc)}
+                              className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200"
+                              title="Download file"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDispDocs((prev) => ({
+                                  ...prev,
+                                  [key]: null,
+                                }))
+                              }
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200"
+                              title="Hapus file"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold transition">
+                          <Upload className="w-3 h-3" />
+                          <span>{doc ? 'Ganti' : 'Upload'}</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png,.docx"
+                            onChange={(e) => handleDispatchDocUpload(key, e)}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() =>
@@ -742,8 +1053,8 @@ export function OperationalModals() {
                 </button>
                 <button
                   type="submit"
-                  disabled={state.clients.length === 0}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-50"
+                  disabled={state.clients.length === 0 || dispExceedsStock}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Save Dispatch
                 </button>
@@ -870,6 +1181,7 @@ export function OperationalModals() {
                 e.preventDefault();
                 store.saveSounding({
                   id: soundingModal.editItem?.id,
+                  storageId: sndStorageId || defaultActiveStorageId,
                   date: sndDate,
                   time: sndTime,
                   liters: Number(sndLiters) || 0,
@@ -883,6 +1195,24 @@ export function OperationalModals() {
               }}
               className="p-5 space-y-4"
             >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Floating Storage
+                </label>
+                <select
+                  required
+                  value={sndStorageId}
+                  onChange={(e) => setSndStorageId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800 bg-white"
+                >
+                  {storages.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1072,6 +1402,9 @@ export function OperationalModals() {
 
                 store.saveTopup({
                   id: topupModal.editItem?.id,
+                  storageId: topStorageId || defaultActiveStorageId,
+                  client: topClient,
+                  cargoType: topCargoType.trim(),
                   vessel: topVessel.trim(),
                   volume,
                   loadPort: topLoadPort.trim(),
@@ -1084,8 +1417,83 @@ export function OperationalModals() {
                 });
                 setTopupModal({ isOpen: false, editItem: null });
               }}
-              className="p-5 space-y-3.5"
+              className="p-5 space-y-3.5 max-h-[82vh] overflow-y-auto"
             >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Storage Tujuan
+                  </label>
+                  <select
+                    required
+                    value={topStorageId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setTopStorageId(nextId);
+                      const stg = storages.find((s) => s.id === nextId);
+                      if (stg) {
+                        setTopDischPort(stg.name);
+                        if (!topupModal.editItem && stg.cargoType) {
+                          setTopCargoType(stg.cargoType);
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800 bg-white"
+                  >
+                    {storages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Client Pemilik Stock
+                    </label>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setClientModalOpen(true)}
+                        className="text-[10px] font-bold text-sky-700 hover:underline"
+                      >
+                        + Manage
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    value={topClient}
+                    onChange={(e) => setTopClient(e.target.value)}
+                    required={state.clients.length > 0}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-800 bg-white"
+                  >
+                    <option value="">
+                      {state.clients.length === 0
+                        ? 'Belum ada client'
+                        : '-- Pilih Client --'}
+                    </option>
+                    {state.clients.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Jenis Cargo
+                </label>
+                <CargoTypeInput
+                  value={topCargoType}
+                  onChange={setTopCargoType}
+                  placeholder="Contoh: HSD / Solar, MGO..."
+                />
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1218,16 +1626,25 @@ export function OperationalModals() {
               {topStatus === 'Completed' && (
                 <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
                   <div className="flex justify-between text-emerald-800">
-                    <span>Current Book ROB:</span>
+                    <span>Current Storage Book ROB:</span>
                     <span className="font-mono font-bold">
-                      {formatNumber(calculateSummary(state).bookRob)} L
+                      {formatNumber(
+                        calculateSummary(
+                          state,
+                          topStorageId || defaultActiveStorageId
+                        ).bookRob
+                      )}{' '}
+                      L
                     </span>
                   </div>
                   <div className="flex justify-between text-emerald-950 font-bold pt-1 border-t border-emerald-200">
                     <span>Projected ROB After Receiving:</span>
                     <span className="font-mono">
                       {formatNumber(
-                        calculateSummary(state).bookRob + (Number(topVolume) || 0)
+                        calculateSummary(
+                          state,
+                          topStorageId || defaultActiveStorageId
+                        ).bookRob + (Number(topVolume) || 0)
                       )}{' '}
                       L
                     </span>
@@ -1300,8 +1717,8 @@ export function OperationalModals() {
             <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
                 {forecastDispatchModal.editItem
-                  ? `Edit Distribution Plan (${state.storageConfig.vesselName})`
-                  : `Add Distribution Plan (${state.storageConfig.vesselName})`}
+                  ? 'Edit Distribution Plan (Floating Storage)'
+                  : 'Add Distribution Plan (Floating Storage)'}
               </h3>
               <button
                 type="button"
@@ -1323,25 +1740,57 @@ export function OperationalModals() {
                 }
                 store.saveForecastDispatch({
                   id: forecastDispatchModal.editItem?.id,
+                  storageId: fcDispStorageId || defaultForecastStorageId,
                   date: fcDispDate,
                   client: fcDispClient,
                   vessel: fcDispVessel.trim(),
+                  cargoType: fcDispCargoType.trim(),
                   volume: Number(fcDispVolume) || 0,
                 });
                 setForecastDispatchModal({ isOpen: false, editItem: null });
               }}
               className="p-5 space-y-4"
             >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Floating Storage
+                  </label>
+                  <select
+                    required
+                    value={fcDispStorageId}
+                    onChange={(e) => setFcDispStorageId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold text-slate-900 bg-white"
+                  >
+                    {storages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Planned Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={fcDispDate}
+                    onChange={(e) => setFcDispDate(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Planned Date
+                  Jenis Cargo
                 </label>
-                <input
-                  type="date"
-                  required
-                  value={fcDispDate}
-                  onChange={(e) => setFcDispDate(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                <CargoTypeInput
+                  value={fcDispCargoType}
+                  onChange={setFcDispCargoType}
+                  placeholder="Contoh: HSD / Solar, MGO..."
                 />
               </div>
 
@@ -1481,6 +1930,9 @@ export function OperationalModals() {
                     : 0;
                 store.saveForecastTopup({
                   id: forecastTopupModal.editItem?.id,
+                  storageId: fcTopStorageId || defaultForecastStorageId,
+                  client: fcTopClient,
+                  cargoType: fcTopCargoType.trim(),
                   date: fcTopDate,
                   vessel: fcTopVessel.trim(),
                   floatingVolume: fVol,
@@ -1490,6 +1942,55 @@ export function OperationalModals() {
               }}
               className="p-5 space-y-4"
             >
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Floating Storage Tujuan
+                  </label>
+                  <select
+                    required
+                    value={fcTopStorageId}
+                    onChange={(e) => setFcTopStorageId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold bg-white"
+                  >
+                    {storages.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Client Pemilik Stock
+                  </label>
+                  <select
+                    value={fcTopClient}
+                    onChange={(e) => setFcTopClient(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-bold bg-white"
+                  >
+                    <option value="">-- Pilih Client --</option>
+                    {state.clients.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Jenis Cargo
+                </label>
+                <CargoTypeInput
+                  value={fcTopCargoType}
+                  onChange={setFcTopCargoType}
+                  placeholder="Contoh: HSD / Solar, MGO..."
+                />
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Planned Top-Up Date
@@ -2031,6 +2532,398 @@ export function OperationalModals() {
           </div>
         </div>
       )}
+
+      {/* 12.5 TAMBAH / EDIT FLOATING STORAGE MODAL */}
+      {storageModal.isOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <Ship className="w-4 h-4 text-sky-700" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  {storageModal.editItem
+                    ? `Edit Floating Storage — ${storageModal.editItem.name}`
+                    : 'Tambah Storage Baru'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setStorageModal({ isOpen: false, editItem: null })
+                }
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const clientInitialRobs: Record<string, number> = {};
+                let clientSum = 0;
+                Object.entries(stgClientOpenings).forEach(([k, v]) => {
+                  const num = Math.max(0, Number(v) || 0);
+                  if (num > 0) {
+                    clientInitialRobs[k] = num;
+                    clientSum += num;
+                  }
+                });
+                const saved = store.saveStorage({
+                  id: storageModal.editItem?.id,
+                  name: stgName.trim(),
+                  totalCapacity: Math.max(0, Number(stgCapacity) || 0),
+                  deadstock: Math.max(0, Number(stgDeadstock) || 0),
+                  initialOpeningRob: Math.max(
+                    Number(stgOpeningRob) || 0,
+                    clientSum
+                  ),
+                  clientInitialRobs,
+                  cargoType: stgCargoType.trim(),
+                  location: stgLocation.trim(),
+                });
+                if (saved) {
+                  setStorageModal({ isOpen: false, editItem: null });
+                }
+              }}
+              className="p-5 space-y-4 overflow-y-auto"
+            >
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Nama Storage / Kapal *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={stgName}
+                  onChange={(e) => setStgName(e.target.value)}
+                  placeholder="Contoh: SPOB TRANS BILGIT / LCT SAMUDERA 2"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 font-semibold text-slate-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Kapasitas Maksimal (Liters) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={stgCapacity}
+                    onChange={(e) => setStgCapacity(e.target.value)}
+                    placeholder="5000000"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Jenis Cargo
+                  </label>
+                  <CargoTypeInput
+                    value={stgCargoType}
+                    onChange={setStgCargoType}
+                    placeholder="Contoh: HSD / Solar, MGO..."
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Deadstock Floor (Liters)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={stgDeadstock}
+                    onChange={(e) => setStgDeadstock(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Initial Opening ROB Total (Liters)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={stgOpeningRob}
+                    onChange={(e) => setStgOpeningRob(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono rounded-xl border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Lokasi / Keterangan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={stgLocation}
+                  onChange={(e) => setStgLocation(e.target.value)}
+                  placeholder="Contoh: Tangguh Jetty 2 / Offshore Anchorage"
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                />
+              </div>
+
+              {/* Optional Per-Client Initial Opening ROB Allocation */}
+              {state.clients.length > 0 && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700">
+                      Opening Stock per Client (Opsional)
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      Total:{' '}
+                      {formatNumber(
+                        Object.values(stgClientOpenings).reduce(
+                          (acc, v) => acc + Math.max(0, Number(v) || 0),
+                          0
+                        )
+                      )}{' '}
+                      L
+                    </span>
+                  </div>
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                    {state.clients.map((c) => (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <span className="font-bold text-slate-700 truncate">
+                            {c.name}
+                          </span>
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          value={stgClientOpenings[c.name] ?? ''}
+                          onChange={(e) =>
+                            setStgClientOpenings((prev) => ({
+                              ...prev,
+                              [c.name]: e.target.value,
+                            }))
+                          }
+                          placeholder="0"
+                          className="w-28 px-2 py-1 text-right font-mono text-xs rounded-lg border border-slate-300 bg-white"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Jika diisi, Opening ROB Total minimal akan mengikuti jumlah
+                    saldo awal seluruh Client di storage ini.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStorageModal({ isOpen: false, editItem: null })
+                  }
+                  className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-sky-700 hover:bg-sky-800"
+                >
+                  {storageModal.editItem ? 'Simpan Perubahan' : 'Tambah Storage'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 12.6 DISPATCH TRANSACTION DOCUMENTS ARCHIVE MODAL */}
+      {dispatchDocsModal.isOpen && dispatchDocsModal.record && (() => {
+        const rec =
+          state.bunkerings.find((b) => b.id === dispatchDocsModal.record?.id) ||
+          dispatchDocsModal.record;
+        const uploadedList = collectDispatchDocuments(rec.documents);
+        const slots: {
+          key: keyof DispatchDocuments;
+          slot: 'REQ' | 'PRM' | 'BDN';
+          label: string;
+        }[] = [
+          { key: 'bunkerRequest', slot: 'REQ', label: '1. Bunker Request Form' },
+          { key: 'bunkerPermit', slot: 'PRM', label: '2. Bunker Permit' },
+          {
+            key: 'bdn',
+            slot: 'BDN',
+            label: '3. BDN (Bunker Delivery Note)',
+          },
+        ];
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden">
+              <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-sky-700" />
+                    <span>Dokumen Transaksi Dispatch</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    {rec.date} • {rec.contractor} • {rec.vesselName} (
+                    {formatNumber(rec.volume)} L)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDispatchDocsModal({ isOpen: false, record: null })
+                  }
+                  className="text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3">
+                {slots.map(({ key, slot, label }) => {
+                  const doc = rec.documents?.[key];
+                  const canPreview = Boolean(
+                    doc?.dataUrl &&
+                      (doc.mimeType?.startsWith('image/') ||
+                        doc.mimeType === 'application/pdf' ||
+                        /\.(pdf|jpg|jpeg|png)$/i.test(doc.name || ''))
+                  );
+
+                  return (
+                    <div
+                      key={key}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold ${
+                              doc?.dataUrl
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-500'
+                            }`}
+                          >
+                            {slot}
+                          </span>
+                          <span className="text-xs font-bold text-slate-800">
+                            {label}
+                          </span>
+                        </div>
+                        {doc?.dataUrl ? (
+                          <div className="text-[11px] text-slate-600 mt-1 truncate">
+                            {doc.name} ({formatFileSize(doc.size)})
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-400 italic mt-1">
+                            Belum tersedia / belum diupload
+                          </div>
+                        )}
+                      </div>
+
+                      {doc?.dataUrl && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {canPreview && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDocPreviewModal({
+                                  isOpen: true,
+                                  title: `${label} — ${doc.name}`,
+                                  dataUrl: doc.dataUrl,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-bold"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Preview</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => downloadSingleDocument(doc)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+                  {canEditOperations ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDispatchDocsModal({ isOpen: false, record: null });
+                        setDispatchModal({ isOpen: true, editItem: rec });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload / Edit Dokumen</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    {uploadedList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadDocumentsAsZip(
+                            uploadedList.map((item) => ({
+                              name: `${item.slot}_${item.doc.name}`,
+                              dataUrl: item.doc.dataUrl,
+                            })),
+                            `Dispatch_Docs_${rec.date}_${rec.contractor}_${rec.vesselName}.zip`
+                          );
+                          store.showToast(
+                            `Mengunduh arsip (${uploadedList.length} dokumen)...`,
+                            'success'
+                          );
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          Download All ({uploadedList.length})
+                          {uploadedList.length > 1 ? ' .zip' : ''}
+                        </span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDispatchDocsModal({ isOpen: false, record: null })
+                      }
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 13. TOAST NOTIFICATIONS CONTAINER */}
       <div className="fixed bottom-5 right-5 z-[70] flex flex-col gap-2 pointer-events-none">

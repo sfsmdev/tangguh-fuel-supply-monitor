@@ -8,6 +8,7 @@ import {
   ClientRecord,
   ClientService,
   createCleanInitialState,
+  FloatingStorageRecord,
   ForecastDispatch,
   ForecastTopup,
   formatNumber,
@@ -38,6 +39,7 @@ function hasOperationalRecords(s: AppOperationalState | null): boolean {
     s.topups.length > 0 ||
     s.forecastDispatches.length > 0 ||
     s.forecastTopups.length > 0 ||
+    (s.storages?.length || 0) > 1 ||
     Number(s.storageConfig?.initialOpeningRob) > 0 ||
     Number(s.storageConfig?.shoreTankInitialRob) > 0
   );
@@ -61,6 +63,9 @@ interface AppStore {
   state: AppOperationalState;
   currentUser: UserAccount | null;
   activeView: ViewId;
+  selectedStorageId: string;
+  forecastStorageId: string;
+  forecastClientFilter: string;
   forecastHorizonDays: number;
   isHydrated: boolean;
   isSyncing: boolean;
@@ -73,6 +78,8 @@ interface AppStore {
   isBulkImportModalOpen: boolean;
 
   // Record Modals
+  storageModal: { isOpen: boolean; editItem?: FloatingStorageRecord | null };
+  dispatchDocsModal: { isOpen: boolean; record?: BunkeringRecord | null };
   dispatchModal: { isOpen: boolean; editItem?: BunkeringRecord | null };
   soundingModal: { isOpen: boolean; editItem?: SoundingRecord | null };
   topupModal: {
@@ -123,12 +130,23 @@ interface AppStore {
 
   // View & UI Actions
   setActiveView: (view: ViewId) => void;
+  setSelectedStorageId: (id: string) => void;
+  setForecastStorageId: (id: string) => void;
+  setForecastClientFilter: (client: string) => void;
   setForecastHorizonDays: (days: number) => void;
   setClientModalOpen: (open: boolean) => void;
   setSwitchUserModalOpen: (open: boolean) => void;
   setQuickRobModalOpen: (open: boolean) => void;
   setBulkImportModalOpen: (open: boolean) => void;
 
+  setStorageModal: (modal: {
+    isOpen: boolean;
+    editItem?: FloatingStorageRecord | null;
+  }) => void;
+  setDispatchDocsModal: (modal: {
+    isOpen: boolean;
+    record?: BunkeringRecord | null;
+  }) => void;
   setDispatchModal: (modal: {
     isOpen: boolean;
     editItem?: BunkeringRecord | null;
@@ -196,10 +214,18 @@ interface AppStore {
   ) => ClientRecord | null;
   deleteClient: (id: string) => void;
 
+  // Floating Storage CRUD (Dynamic & Unlimited)
+  saveStorage: (
+    payload: Omit<FloatingStorageRecord, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+    }
+  ) => FloatingStorageRecord | null;
+  deleteStorage: (id: string) => boolean;
+
   // Operational CRUD
   saveBunkering: (
     payload: Omit<BunkeringRecord, 'id' | 'flowRate'> & { id?: string }
-  ) => void;
+  ) => boolean;
   deleteBunkering: (id: string) => void;
   bulkImportBunkerings: (items: Omit<BunkeringRecord, 'id'>[]) => void;
 
@@ -233,6 +259,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
   state: createCleanInitialState(),
   currentUser: null,
   activeView: 'dashboardView',
+  selectedStorageId: 'ALL',
+  forecastStorageId: 'ALL',
+  forecastClientFilter: 'ALL',
   forecastHorizonDays: 14,
   isHydrated: false,
   isSyncing: false,
@@ -243,6 +272,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   isQuickRobModalOpen: false,
   isBulkImportModalOpen: false,
 
+  storageModal: { isOpen: false, editItem: null },
+  dispatchDocsModal: { isOpen: false, record: null },
   dispatchModal: { isOpen: false, editItem: null },
   soundingModal: { isOpen: false, editItem: null },
   topupModal: { isOpen: false, editItem: null, defaultStatus: 'Planned' },
@@ -603,6 +634,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set({ activeView: view });
   },
 
+  setSelectedStorageId: (id: string) => set({ selectedStorageId: id || 'ALL' }),
+  setForecastStorageId: (id: string) => set({ forecastStorageId: id || 'ALL' }),
+  setForecastClientFilter: (client: string) =>
+    set({ forecastClientFilter: client || 'ALL' }),
   setForecastHorizonDays: (days: number) => set({ forecastHorizonDays: days }),
   setClientModalOpen: (open: boolean) => set({ isClientModalOpen: open }),
   setSwitchUserModalOpen: (open: boolean) =>
@@ -611,6 +646,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setBulkImportModalOpen: (open: boolean) =>
     set({ isBulkImportModalOpen: open }),
 
+  setStorageModal: (storageModal) => set({ storageModal }),
+  setDispatchDocsModal: (dispatchDocsModal) => set({ dispatchDocsModal }),
   setDispatchModal: (dispatchModal) => set({ dispatchModal }),
   setSoundingModal: (soundingModal) => set({ soundingModal }),
   setTopupModal: (topupModal) => set({ topupModal }),
@@ -768,12 +805,71 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
   },
 
+  // --- FLOATING STORAGE CRUD (Dynamic & Unlimited) ---
+  saveStorage: (payload) => {
+    const user = get().currentUser;
+    if (!user || (!user.canManageStorage && user.roleCode !== 'admin')) {
+      get().showToast(
+        'Permission denied: Administrator / Storage Manager access required.',
+        'error'
+      );
+      return null;
+    }
+    try {
+      const { state: nextState, storage } = InventoryService.saveStorage(
+        get().state,
+        payload
+      );
+      get().persistState(nextState);
+      get().showToast(
+        payload.id
+          ? `Storage "${storage.name}" updated successfully.`
+          : `Floating Storage "${storage.name}" added successfully.`,
+        'success'
+      );
+      return storage;
+    } catch (err: any) {
+      get().showToast(err?.message || 'Failed to save floating storage.', 'error');
+      return null;
+    }
+  },
+
+  deleteStorage: (id) => {
+    const user = get().currentUser;
+    if (!user || (!user.canManageStorage && user.roleCode !== 'admin')) {
+      get().showToast(
+        'Permission denied: Administrator / Storage Manager access required.',
+        'error'
+      );
+      return false;
+    }
+    try {
+      const target = (get().state.storages || []).find((s) => s.id === id);
+      const nextState = InventoryService.deleteStorage(get().state, id);
+      get().persistState(nextState);
+      if (get().selectedStorageId === id) {
+        set({ selectedStorageId: 'ALL' });
+      }
+      if (get().forecastStorageId === id) {
+        set({ forecastStorageId: 'ALL' });
+      }
+      get().showToast(
+        `Floating Storage "${target?.name || id}" deleted.`,
+        'info'
+      );
+      return true;
+    } catch (err: any) {
+      get().showToast(err?.message || 'Failed to delete storage.', 'error');
+      return false;
+    }
+  },
+
   // --- OPERATIONAL CRUD ---
   saveBunkering: (payload) => {
     const user = get().currentUser;
     if (!user || !user.canEditOperations) {
       get().showToast('Permission denied: Operations Edit access required.', 'error');
-      return;
+      return false;
     }
     try {
       let workingState = get().state;
@@ -801,8 +897,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
           : 'Bunker dispatch record saved successfully.',
         'success'
       );
+      return true;
     } catch (err: any) {
       get().showToast(err?.message || 'Failed to save dispatch.', 'error');
+      return false;
     }
   },
 
@@ -847,20 +945,43 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
     }
 
-    const newRecords: BunkeringRecord[] = items.map((item, idx) => ({
-      ...item,
-      contractor: (item.contractor || '').trim().toUpperCase(),
-      id: `bnk_imp_${Date.now()}_${idx}`,
-    }));
-    const nextState: AppOperationalState = {
-      ...workingState,
-      bunkerings: [...newRecords, ...workingState.bunkerings],
-    };
-    get().persistState(nextState);
-    get().showToast(
-      `Imported ${newRecords.length} bunkering dispatch records.`,
-      'success'
-    );
+    let importedCount = 0;
+    let rejectedCount = 0;
+    let firstError = '';
+    for (const item of items) {
+      try {
+        workingState = InventoryService.saveBunkering(workingState, {
+          storageId: item.storageId,
+          date: item.date,
+          contractor: (item.contractor || '').trim().toUpperCase(),
+          vesselName: item.vesselName,
+          cargoType: item.cargoType,
+          volume: Number(item.volume) || 0,
+          startTime: item.startTime || '08:00',
+          endTime: item.endTime || '10:00',
+          documents: item.documents,
+        });
+        importedCount += 1;
+      } catch (err: any) {
+        rejectedCount += 1;
+        if (!firstError) firstError = err?.message || 'Insufficient stock';
+      }
+    }
+
+    if (importedCount > 0) {
+      get().persistState(workingState);
+    }
+    if (rejectedCount > 0) {
+      get().showToast(
+        `Imported ${importedCount} rows; ${rejectedCount} skipped (${firstError}).`,
+        importedCount > 0 ? 'warning' : 'error'
+      );
+    } else {
+      get().showToast(
+        `Imported ${importedCount} bunkering dispatch records.`,
+        'success'
+      );
+    }
   },
 
   saveSounding: (payload) => {
@@ -897,11 +1018,29 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return;
     }
     try {
-      const nextState = InventoryService.saveTopup(get().state, payload);
+      let workingState = get().state;
+      if (
+        payload.client &&
+        !workingState.clients.some(
+          (c) => c.name.toLowerCase() === payload.client!.trim().toLowerCase()
+        )
+      ) {
+        try {
+          workingState = ClientService.addClient(
+            workingState,
+            payload.client.trim()
+          ).state;
+        } catch {
+          // ignore
+        }
+      }
+      const nextState = InventoryService.saveTopup(workingState, payload);
       get().persistState(nextState);
       get().showToast(
         payload.status === 'Completed'
-          ? `Cargo received! +${formatNumber(payload.volume)} L credited to Book ROB.`
+          ? `Cargo received! +${formatNumber(payload.volume)} L credited${
+              payload.client ? ` to ${payload.client.toUpperCase()}` : ''
+            }.`
           : payload.id
           ? 'Inbound cargo top-up voyage updated.'
           : 'Inbound cargo top-up voyage added.',
@@ -990,7 +1129,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
       get().showToast('Permission denied: Forecast Edit access required.', 'error');
       return;
     }
-    const nextState = InventoryService.saveForecastTopup(get().state, payload);
+    let workingState = get().state;
+    if (
+      payload.client &&
+      !workingState.clients.some(
+        (c) => c.name.toLowerCase() === payload.client!.trim().toLowerCase()
+      )
+    ) {
+      try {
+        workingState = ClientService.addClient(
+          workingState,
+          payload.client.trim()
+        ).state;
+      } catch {
+        // ignore
+      }
+    }
+    const nextState = InventoryService.saveForecastTopup(workingState, payload);
     get().persistState(nextState);
     get().showToast(
       payload.id
@@ -1014,16 +1169,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
   executeForecastDispatch: (id) => {
     const user = get().currentUser;
     if (!user || (!user.canEditForecast && !user.canEditOperations)) return;
-    const { state: nextState, executed } =
-      InventoryService.executeForecastDispatch(get().state, id);
-    if (!executed) return;
-    get().persistState(nextState);
-    get().showToast(
-      `Executed forecast dispatch for ${executed.vesselName} (-${formatNumber(
-        executed.volume
-      )} L) into actual Bunker Dispatch Log.`,
-      'success'
-    );
+    try {
+      const { state: nextState, executed } =
+        InventoryService.executeForecastDispatch(get().state, id);
+      if (!executed) return;
+      get().persistState(nextState);
+      get().showToast(
+        `Executed forecast dispatch for ${executed.vesselName} (-${formatNumber(
+          executed.volume
+        )} L) into actual Bunker Dispatch Log.`,
+        'success'
+      );
+    } catch (err: any) {
+      get().showToast(
+        err?.message || 'Failed to execute forecast dispatch.',
+        'error'
+      );
+    }
   },
 
   executeForecastTopup: (id) => {

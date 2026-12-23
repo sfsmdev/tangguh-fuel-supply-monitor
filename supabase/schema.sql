@@ -349,6 +349,40 @@ VALUES (
 ON CONFLICT (id) DO NOTHING;
 
 -- =============================================================================
+-- 4.1 MULTI-FLOATING STORAGES TABLE: public.floating_storages (Dynamic & Unlimited)
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS public.floating_storages (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  total_capacity NUMERIC NOT NULL DEFAULT 5000000 CHECK (total_capacity >= 0),
+  deadstock NUMERIC NOT NULL DEFAULT 0 CHECK (deadstock >= 0),
+  initial_opening_rob NUMERIC NOT NULL DEFAULT 0 CHECK (initial_opening_rob >= 0),
+  client_initial_robs JSONB NOT NULL DEFAULT '{}'::JSONB,
+  cargo_type TEXT NULL DEFAULT '',
+  location TEXT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE public.floating_storages ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Allow public access floating_storages" ON public.floating_storages;
+CREATE POLICY "Allow public access floating_storages"
+  ON public.floating_storages
+  FOR ALL
+  TO public
+  USING (true)
+  WITH CHECK (true);
+
+INSERT INTO public.floating_storages (
+  id, name, total_capacity, deadstock, initial_opening_rob, client_initial_robs, cargo_type, location
+)
+VALUES (
+  'storage_default', 'SPOB TRANS BILGIT', 5000000, 0, 0, '{}'::JSONB, '', ''
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- =============================================================================
 -- 5. DYNAMIC CLIENT MASTER TABLE: public.clients (Admin Full CRUD)
 --Starts empty by default (no hardcoded contractor names)
 -- =============================================================================
@@ -377,18 +411,26 @@ CREATE POLICY "Allow public access clients"
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.bunkerings (
   id TEXT PRIMARY KEY,
+  storage_id TEXT NOT NULL DEFAULT 'storage_default',
   date TEXT NOT NULL,
   contractor TEXT NOT NULL,
   vessel_name TEXT NOT NULL,
+  cargo_type TEXT NULL DEFAULT '',
   volume NUMERIC NOT NULL DEFAULT 0 CHECK (volume >= 0),
   start_time TEXT NOT NULL DEFAULT '08:00',
   end_time TEXT NOT NULL DEFAULT '10:00',
   flow_rate NUMERIC NOT NULL DEFAULT 0,
+  documents JSONB NULL DEFAULT '{}'::JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.bunkerings ADD COLUMN IF NOT EXISTS storage_id TEXT NOT NULL DEFAULT 'storage_default';
+ALTER TABLE public.bunkerings ADD COLUMN IF NOT EXISTS cargo_type TEXT NULL DEFAULT '';
+ALTER TABLE public.bunkerings ADD COLUMN IF NOT EXISTS documents JSONB NULL DEFAULT '{}'::JSONB;
+
 CREATE INDEX IF NOT EXISTS idx_bunkerings_date ON public.bunkerings(date);
 CREATE INDEX IF NOT EXISTS idx_bunkerings_contractor ON public.bunkerings(contractor);
+CREATE INDEX IF NOT EXISTS idx_bunkerings_storage_id ON public.bunkerings(storage_id);
 
 ALTER TABLE public.bunkerings ENABLE ROW LEVEL SECURITY;
 
@@ -405,6 +447,7 @@ CREATE POLICY "Allow public access bunkerings"
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.soundings (
   id TEXT PRIMARY KEY,
+  storage_id TEXT NOT NULL DEFAULT 'storage_default',
   date TEXT NOT NULL,
   time TEXT NOT NULL DEFAULT '08:00',
   liters NUMERIC NOT NULL DEFAULT 0 CHECK (liters >= 0),
@@ -416,7 +459,10 @@ CREATE TABLE IF NOT EXISTS public.soundings (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.soundings ADD COLUMN IF NOT EXISTS storage_id TEXT NOT NULL DEFAULT 'storage_default';
+
 CREATE INDEX IF NOT EXISTS idx_soundings_date_time ON public.soundings(date DESC, time DESC);
+CREATE INDEX IF NOT EXISTS idx_soundings_storage_id ON public.soundings(storage_id);
 
 ALTER TABLE public.soundings ENABLE ROW LEVEL SECURITY;
 
@@ -433,6 +479,9 @@ CREATE POLICY "Allow public access soundings"
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.topups (
   id TEXT PRIMARY KEY,
+  storage_id TEXT NOT NULL DEFAULT 'storage_default',
+  client TEXT NULL DEFAULT '',
+  cargo_type TEXT NULL DEFAULT '',
   vessel TEXT NOT NULL,
   volume NUMERIC NOT NULL DEFAULT 0 CHECK (volume >= 0),
   load_port TEXT NOT NULL DEFAULT 'Balikpapan',
@@ -447,7 +496,13 @@ CREATE TABLE IF NOT EXISTS public.topups (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.topups ADD COLUMN IF NOT EXISTS storage_id TEXT NOT NULL DEFAULT 'storage_default';
+ALTER TABLE public.topups ADD COLUMN IF NOT EXISTS client TEXT NULL DEFAULT '';
+ALTER TABLE public.topups ADD COLUMN IF NOT EXISTS cargo_type TEXT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS idx_topups_status ON public.topups(status);
+CREATE INDEX IF NOT EXISTS idx_topups_storage_id ON public.topups(storage_id);
+CREATE INDEX IF NOT EXISTS idx_topups_client ON public.topups(client);
 
 ALTER TABLE public.topups ENABLE ROW LEVEL SECURITY;
 
@@ -464,15 +519,21 @@ CREATE POLICY "Allow public access topups"
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.forecast_dispatches (
   id TEXT PRIMARY KEY,
+  storage_id TEXT NOT NULL DEFAULT 'storage_default',
   date TEXT NOT NULL,
   client TEXT NOT NULL,
   vessel TEXT NOT NULL,
+  cargo_type TEXT NULL DEFAULT '',
   volume NUMERIC NOT NULL DEFAULT 0 CHECK (volume >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.forecast_dispatches ADD COLUMN IF NOT EXISTS storage_id TEXT NOT NULL DEFAULT 'storage_default';
+ALTER TABLE public.forecast_dispatches ADD COLUMN IF NOT EXISTS cargo_type TEXT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS idx_forecast_dispatches_date ON public.forecast_dispatches(date);
 CREATE INDEX IF NOT EXISTS idx_forecast_dispatches_client ON public.forecast_dispatches(client);
+CREATE INDEX IF NOT EXISTS idx_forecast_dispatches_storage_id ON public.forecast_dispatches(storage_id);
 
 ALTER TABLE public.forecast_dispatches ENABLE ROW LEVEL SECURITY;
 
@@ -489,6 +550,9 @@ CREATE POLICY "Allow public access forecast_dispatches"
 -- =============================================================================
 CREATE TABLE IF NOT EXISTS public.forecast_topups (
   id TEXT PRIMARY KEY,
+  storage_id TEXT NOT NULL DEFAULT 'storage_default',
+  client TEXT NULL DEFAULT '',
+  cargo_type TEXT NULL DEFAULT '',
   date TEXT NOT NULL,
   vessel TEXT NOT NULL,
   floating_volume NUMERIC NOT NULL DEFAULT 0 CHECK (floating_volume >= 0),
@@ -496,7 +560,12 @@ CREATE TABLE IF NOT EXISTS public.forecast_topups (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.forecast_topups ADD COLUMN IF NOT EXISTS storage_id TEXT NOT NULL DEFAULT 'storage_default';
+ALTER TABLE public.forecast_topups ADD COLUMN IF NOT EXISTS client TEXT NULL DEFAULT '';
+ALTER TABLE public.forecast_topups ADD COLUMN IF NOT EXISTS cargo_type TEXT NULL DEFAULT '';
+
 CREATE INDEX IF NOT EXISTS idx_forecast_topups_date ON public.forecast_topups(date);
+CREATE INDEX IF NOT EXISTS idx_forecast_topups_storage_id ON public.forecast_topups(storage_id);
 
 ALTER TABLE public.forecast_topups ENABLE ROW LEVEL SECURITY;
 
@@ -682,6 +751,7 @@ SET search_path = public, extensions
 AS $$
 DECLARE
   v_storage_config JSONB;
+  v_storages JSONB;
   v_clients JSONB;
   v_bunkerings JSONB;
   v_soundings JSONB;
@@ -707,6 +777,27 @@ BEGIN
       jsonb_build_object(
         'id', id,
         'name', name,
+        'totalCapacity', total_capacity,
+        'deadstock', deadstock,
+        'initialOpeningRob', initial_opening_rob,
+        'clientInitialRobs', COALESCE(client_initial_robs, '{}'::JSONB),
+        'cargoType', COALESCE(cargo_type, ''),
+        'location', COALESCE(location, ''),
+        'createdAt', to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+        'updatedAt', to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+      )
+      ORDER BY created_at ASC
+    ),
+    '[]'::JSONB
+  )
+  INTO v_storages
+  FROM public.floating_storages;
+
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object(
+        'id', id,
+        'name', name,
         'color', color,
         'badgeClass', badge_class,
         'dotClass', dot_class,
@@ -724,13 +815,16 @@ BEGIN
     jsonb_agg(
       jsonb_build_object(
         'id', id,
+        'storageId', COALESCE(storage_id, 'storage_default'),
         'date', date,
         'contractor', contractor,
         'vesselName', vessel_name,
+        'cargoType', COALESCE(cargo_type, ''),
         'volume', volume,
         'startTime', start_time,
         'endTime', end_time,
-        'flowRate', flow_rate
+        'flowRate', flow_rate,
+        'documents', COALESCE(documents, '{}'::JSONB)
       )
       ORDER BY date DESC, start_time DESC
     ),
@@ -743,6 +837,7 @@ BEGIN
     jsonb_agg(
       jsonb_build_object(
         'id', id,
+        'storageId', COALESCE(storage_id, 'storage_default'),
         'date', date,
         'time', time,
         'liters', liters,
@@ -763,6 +858,9 @@ BEGIN
     jsonb_agg(
       jsonb_build_object(
         'id', id,
+        'storageId', COALESCE(storage_id, 'storage_default'),
+        'client', COALESCE(client, ''),
+        'cargoType', COALESCE(cargo_type, ''),
         'vessel', vessel,
         'volume', volume,
         'loadPort', load_port,
@@ -784,9 +882,11 @@ BEGIN
     jsonb_agg(
       jsonb_build_object(
         'id', id,
+        'storageId', COALESCE(storage_id, 'storage_default'),
         'date', date,
         'client', client,
         'vessel', vessel,
+        'cargoType', COALESCE(cargo_type, ''),
         'volume', volume
       )
       ORDER BY date ASC
@@ -800,6 +900,9 @@ BEGIN
     jsonb_agg(
       jsonb_build_object(
         'id', id,
+        'storageId', COALESCE(storage_id, 'storage_default'),
+        'client', COALESCE(client, ''),
+        'cargoType', COALESCE(cargo_type, ''),
         'date', date,
         'vessel', vessel,
         'floatingVolume', floating_volume,
@@ -821,6 +924,7 @@ BEGIN
       'shoreTankName', 'SHORE TANK COMBO',
       'shoreTankInitialRob', 0
     )),
+    'storages', v_storages,
     'clients', v_clients,
     'bunkerings', v_bunkerings,
     'soundings', v_soundings,
@@ -875,6 +979,25 @@ BEGIN
     shore_tank_initial_rob = EXCLUDED.shore_tank_initial_rob,
     updated_at = NOW();
 
+  -- 1.1 Sync floating_storages table
+  DELETE FROM public.floating_storages WHERE true;
+  IF jsonb_typeof(p_state->'storages') = 'array' THEN
+    INSERT INTO public.floating_storages (
+      id, name, total_capacity, deadstock, initial_opening_rob, client_initial_robs, cargo_type, location, updated_at
+    )
+    SELECT
+      COALESCE(item->>'id', 'storage_default'),
+      COALESCE(item->>'name', 'SPOB TRANS BILGIT'),
+      COALESCE((item->>'totalCapacity')::NUMERIC, 5000000),
+      COALESCE((item->>'deadstock')::NUMERIC, 0),
+      COALESCE((item->>'initialOpeningRob')::NUMERIC, 0),
+      COALESCE(item->'clientInitialRobs', '{}'::JSONB),
+      COALESCE(item->>'cargoType', ''),
+      COALESCE(item->>'location', ''),
+      NOW()
+    FROM jsonb_array_elements(p_state->'storages') AS item;
+  END IF;
+
   -- 2. Sync clients table
   DELETE FROM public.clients WHERE true;
   IF jsonb_typeof(p_state->'clients') = 'array' THEN
@@ -898,17 +1021,20 @@ BEGIN
   DELETE FROM public.bunkerings WHERE true;
   IF jsonb_typeof(p_state->'bunkerings') = 'array' THEN
     INSERT INTO public.bunkerings (
-      id, date, contractor, vessel_name, volume, start_time, end_time, flow_rate
+      id, storage_id, date, contractor, vessel_name, cargo_type, volume, start_time, end_time, flow_rate, documents
     )
     SELECT
       COALESCE(item->>'id', gen_random_uuid()::TEXT),
+      COALESCE(NULLIF(TRIM(item->>'storageId'), ''), 'storage_default'),
       COALESCE(item->>'date', ''),
       UPPER(TRIM(COALESCE(item->>'contractor', ''))),
       COALESCE(item->>'vesselName', ''),
+      COALESCE(item->>'cargoType', ''),
       COALESCE((item->>'volume')::NUMERIC, 0),
       COALESCE(item->>'startTime', '08:00'),
       COALESCE(item->>'endTime', '10:00'),
-      COALESCE((item->>'flowRate')::NUMERIC, 0)
+      COALESCE((item->>'flowRate')::NUMERIC, 0),
+      COALESCE(item->'documents', '{}'::JSONB)
     FROM jsonb_array_elements(p_state->'bunkerings') AS item;
   END IF;
 
@@ -916,10 +1042,11 @@ BEGIN
   DELETE FROM public.soundings WHERE true;
   IF jsonb_typeof(p_state->'soundings') = 'array' THEN
     INSERT INTO public.soundings (
-      id, date, time, liters, draft_fwd, draft_aft, remarks, doc_name, doc_data_url
+      id, storage_id, date, time, liters, draft_fwd, draft_aft, remarks, doc_name, doc_data_url
     )
     SELECT
       COALESCE(item->>'id', gen_random_uuid()::TEXT),
+      COALESCE(NULLIF(TRIM(item->>'storageId'), ''), 'storage_default'),
       COALESCE(item->>'date', ''),
       COALESCE(item->>'time', '08:00'),
       COALESCE((item->>'liters')::NUMERIC, 0),
@@ -935,10 +1062,13 @@ BEGIN
   DELETE FROM public.topups WHERE true;
   IF jsonb_typeof(p_state->'topups') = 'array' THEN
     INSERT INTO public.topups (
-      id, vessel, volume, load_port, disch_port, etd, eta, atd, ata, status
+      id, storage_id, client, cargo_type, vessel, volume, load_port, disch_port, etd, eta, atd, ata, status
     )
     SELECT
       COALESCE(item->>'id', gen_random_uuid()::TEXT),
+      COALESCE(NULLIF(TRIM(item->>'storageId'), ''), 'storage_default'),
+      UPPER(TRIM(COALESCE(item->>'client', ''))),
+      COALESCE(item->>'cargoType', ''),
       COALESCE(item->>'vessel', ''),
       COALESCE((item->>'volume')::NUMERIC, 0),
       COALESCE(item->>'loadPort', 'Balikpapan'),
@@ -955,13 +1085,15 @@ BEGIN
   DELETE FROM public.forecast_dispatches WHERE true;
   IF jsonb_typeof(p_state->'forecastDispatches') = 'array' THEN
     INSERT INTO public.forecast_dispatches (
-      id, date, client, vessel, volume
+      id, storage_id, date, client, vessel, cargo_type, volume
     )
     SELECT
       COALESCE(item->>'id', gen_random_uuid()::TEXT),
+      COALESCE(NULLIF(TRIM(item->>'storageId'), ''), 'storage_default'),
       COALESCE(item->>'date', ''),
       UPPER(TRIM(COALESCE(item->>'client', ''))),
       COALESCE(item->>'vessel', ''),
+      COALESCE(item->>'cargoType', ''),
       COALESCE((item->>'volume')::NUMERIC, 0)
     FROM jsonb_array_elements(p_state->'forecastDispatches') AS item;
   END IF;
@@ -970,10 +1102,13 @@ BEGIN
   DELETE FROM public.forecast_topups WHERE true;
   IF jsonb_typeof(p_state->'forecastTopups') = 'array' THEN
     INSERT INTO public.forecast_topups (
-      id, date, vessel, floating_volume, shore_volume
+      id, storage_id, client, cargo_type, date, vessel, floating_volume, shore_volume
     )
     SELECT
       COALESCE(item->>'id', gen_random_uuid()::TEXT),
+      COALESCE(NULLIF(TRIM(item->>'storageId'), ''), 'storage_default'),
+      UPPER(TRIM(COALESCE(item->>'client', ''))),
+      COALESCE(item->>'cargoType', ''),
       COALESCE(item->>'date', ''),
       COALESCE(item->>'vessel', ''),
       COALESCE((item->>'floatingVolume')::NUMERIC, 0),

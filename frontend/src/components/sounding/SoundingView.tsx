@@ -6,6 +6,8 @@ import {
   calculateBookRobAtDate,
   calculateSummary,
   formatNumber,
+  resolveRecordStorageId,
+  resolveStorages,
 } from '@backend/index';
 import {
   Gauge,
@@ -14,19 +16,23 @@ import {
   Trash2,
   FileText,
   Calculator,
+  Ship,
 } from 'lucide-react';
 
 export function SoundingView() {
   const {
     state,
     currentUser,
+    selectedStorageId,
+    setSelectedStorageId,
     setSoundingModal,
     setDocPreviewModal,
     deleteSounding,
     openConfirm,
   } = useAppStore();
 
-  const summary = calculateSummary(state);
+  const storages = resolveStorages(state);
+  const summary = calculateSummary(state, selectedStorageId);
   const canEdit = Boolean(
     currentUser?.canEditOperations || currentUser?.roleCode === 'admin'
   );
@@ -34,11 +40,22 @@ export function SoundingView() {
     currentUser?.canDeleteOperations || currentUser?.roleCode === 'admin'
   );
 
-  const sortedSoundings = [...state.soundings].sort(
-    (a, b) =>
-      new Date(`${b.date}T${b.time || '00:00'}`).getTime() -
-      new Date(`${a.date}T${a.time || '00:00'}`).getTime()
-  );
+  const getStorageName = (storageId?: string) => {
+    const resolved = resolveRecordStorageId(storages, storageId);
+    return storages.find((s) => s.id === resolved)?.name || 'Storage';
+  };
+
+  const sortedSoundings = [...state.soundings]
+    .filter(
+      (s) =>
+        selectedStorageId === 'ALL' ||
+        resolveRecordStorageId(storages, s.storageId) === selectedStorageId
+    )
+    .sort(
+      (a, b) =>
+        new Date(`${b.date}T${b.time || '00:00'}`).getTime() -
+        new Date(`${a.date}T${a.time || '00:00'}`).getTime()
+    );
 
   return (
     <section className="space-y-6">
@@ -46,30 +63,52 @@ export function SoundingView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Closing ROB & Physical Sounding
+            Closing ROB &amp; Physical Sounding
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Tank dip measurements, vessel draft readings, and book inventory variance reconciliation
+            Tank dip measurements, vessel draft readings, and book inventory
+            variance reconciliation per Floating Storage
           </p>
         </div>
 
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setSoundingModal({ isOpen: true, editItem: null })}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold shadow-xs transition"
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={selectedStorageId}
+            onChange={(e) => setSelectedStorageId(e.target.value)}
+            className="px-3 py-2 text-xs font-semibold rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Record Physical Sounding</span>
-          </button>
-        )}
+            <option value="ALL">All Floating Storages ({storages.length})</option>
+            {storages.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setSoundingModal({ isOpen: true, editItem: null })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold shadow-xs transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Record Physical Sounding</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Reconciliation Formula Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 text-white rounded-2xl p-5 shadow-md border border-slate-800">
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300 mb-3">
           <Calculator className="w-4 h-4" />
-          <span>Live Inventory Reconciliation Formula</span>
+          <span>
+            Live Inventory Reconciliation Formula (
+            {selectedStorageId === 'ALL'
+              ? 'All Storages'
+              : getStorageName(selectedStorageId)}
+            )
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -141,20 +180,23 @@ export function SoundingView() {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50 text-slate-700 uppercase text-[11px] border-b border-slate-200">
               <tr>
-                <th className="p-3.5">Date & Time (WIT)</th>
+                <th className="p-3.5">Date &amp; Time (WIT)</th>
+                <th className="p-3.5">Storage</th>
                 <th className="p-3.5 text-right">Physical Sounding (L)</th>
                 <th className="p-3.5 text-right">Theoretical Book ROB</th>
                 <th className="p-3.5 text-right">Variance (Diff)</th>
                 <th className="p-3.5 text-center">Vessel Draft (Fwd / Aft)</th>
                 <th className="p-3.5">Remarks</th>
                 <th className="p-3.5 text-center">Sounding Sheet</th>
-                {canEdit && <th className="p-3.5 text-right">Actions</th>}
+                {(canEdit || canDelete) && (
+                  <th className="p-3.5 text-right">Actions</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {sortedSoundings.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-10 text-center text-slate-400">
+                  <td colSpan={9} className="p-10 text-center text-slate-400">
                     <Gauge className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <div className="text-xs font-semibold text-slate-500">
                       No physical sounding measurements recorded yet.
@@ -163,101 +205,102 @@ export function SoundingView() {
                 </tr>
               ) : (
                 sortedSoundings.map((s) => {
-                  const historicalBookRob = calculateBookRobAtDate(
+                  const recStorageId = resolveRecordStorageId(
+                    storages,
+                    s.storageId
+                  );
+                  const bookAtDate = calculateBookRobAtDate(
                     state,
                     s.date,
-                    s.time
+                    s.time,
+                    recStorageId
                   );
-                  const rowVariance = Number(s.liters) - historicalBookRob;
-                  const varSign = rowVariance >= 0 ? '+' : '';
-                  const varBadgeClass =
-                    rowVariance >= 0
-                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                      : 'bg-rose-100 text-rose-800 border-rose-200';
-
+                  const diff = Number(s.liters) - bookAtDate;
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/80 transition">
-                      <td className="p-3.5 font-mono text-slate-900 font-bold">
-                        {s.date} <span className="text-slate-500">{s.time}</span>
+                      <td className="p-3.5 font-mono font-semibold text-slate-800 whitespace-nowrap">
+                        {s.date} • {s.time}
                       </td>
-                      <td className="p-3.5 text-right font-mono font-extrabold text-sky-800">
-                        {formatNumber(s.liters)} L
-                      </td>
-                      <td
-                        className="p-3.5 text-right font-mono font-semibold text-slate-600"
-                        title={`Book ROB calculated as of ${s.date} ${s.time}`}
-                      >
-                        {formatNumber(historicalBookRob)} L
-                      </td>
-                      <td className="p-3.5 text-right">
-                        <span
-                          className={`inline-block font-mono font-bold px-2 py-0.5 rounded-full text-[11px] border ${varBadgeClass}`}
-                        >
-                          {varSign}
-                          {formatNumber(rowVariance)} L (
-                          {rowVariance >= 0 ? 'Gain' : 'Loss'})
+                      <td className="p-3.5 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-bold">
+                          <Ship className="w-3 h-3" />
+                          <span>{getStorageName(s.storageId)}</span>
                         </span>
                       </td>
-                      <td className="p-3.5 text-center font-mono">
-                        {s.draftFwd ?? '--'} m / {s.draftAft ?? '--'} m
+                      <td className="p-3.5 text-right font-mono font-bold text-slate-900">
+                        {formatNumber(s.liters)} L
                       </td>
-                    <td className="p-3.5 text-slate-600 max-w-xs truncate">
-                      {s.remarks || '-'}
-                    </td>
-                    <td className="p-3.5 text-center">
-                      {s.docDataUrl ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDocPreviewModal({
-                              isOpen: true,
-                              title: s.docName || 'Sounding Sheet',
-                              dataUrl: s.docDataUrl || '',
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 font-bold text-[11px] border border-sky-200"
-                        >
-                          <FileText className="w-3 h-3" />
-                          <span>View Sheet</span>
-                        </button>
-                      ) : (
-                        <span className="text-slate-300">-</span>
-                      )}
-                    </td>
-                    {canEdit && (
-                      <td className="p-3.5 text-right">
-                        <div className="inline-flex items-center gap-1">
+                      <td className="p-3.5 text-right font-mono text-slate-600">
+                        {formatNumber(bookAtDate)} L
+                      </td>
+                      <td
+                        className={`p-3.5 text-right font-mono font-bold ${
+                          diff >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {diff > 0 ? '+' : ''}
+                        {formatNumber(diff)} L
+                      </td>
+                      <td className="p-3.5 text-center font-mono text-[11px]">
+                        {s.draftFwd ?? '--'} / {s.draftAft ?? '--'} m
+                      </td>
+                      <td className="p-3.5 text-slate-600 max-w-xs truncate">
+                        {s.remarks || '-'}
+                      </td>
+                      <td className="p-3.5 text-center">
+                        {s.docDataUrl ? (
                           <button
                             type="button"
                             onClick={() =>
-                              setSoundingModal({ isOpen: true, editItem: s })
+                              setDocPreviewModal({
+                                isOpen: true,
+                                title: s.docName || 'Sounding Sheet',
+                                dataUrl: s.docDataUrl!,
+                              })
                             }
-                            className="p-1.5 rounded-lg text-sky-600 hover:bg-sky-50"
-                            title="Edit Sounding"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold border border-sky-200 transition"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <FileText className="w-3 h-3" />
+                            <span>View</span>
                           </button>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">-</span>
+                        )}
+                      </td>
+                      {(canEdit || canDelete) && (
+                        <td className="p-3.5 text-right whitespace-nowrap space-x-1">
+                          {canEdit && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSoundingModal({ isOpen: true, editItem: s })
+                              }
+                              className="p-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 transition"
+                              title="Edit"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                           {canDelete && (
                             <button
                               type="button"
                               onClick={() =>
                                 openConfirm(
-                                  'Delete Physical Sounding',
-                                  `Delete sounding record from ${s.date} ${s.time} (${formatNumber(
+                                  'Delete Sounding Record',
+                                  `Remove sounding on ${s.date} (${formatNumber(
                                     s.liters
                                   )} L)?`,
                                   () => deleteSounding(s.id),
                                   'Delete'
                                 )
                               }
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                              title="Delete Sounding"
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 transition"
+                              title="Delete"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                        </div>
-                      </td>
+                        </td>
                       )}
                     </tr>
                   );
@@ -270,4 +313,3 @@ export function SoundingView() {
     </section>
   );
 }
-
